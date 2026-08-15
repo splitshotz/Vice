@@ -192,6 +192,8 @@
   {"name": "Guild Wars 2", "matches": ["Gw2-64.exe", "guildwars2", "steam_app_1284210"]},
   {"name": "Guilty Gear Strive", "matches": ["GGST.exe", "GGST-Win64-Shipping.exe", "guiltygearstrive", "steam_app_1384160"]},
   {"name": "Half-Life 2", "matches": ["hl2.exe", "halflife2"]},
+  {"name": "Half-Life", "matches": ["hl.exe", "hl_linux", "steam_app_70"]},
+  {"name": "Black Mesa", "matches": ["bms.exe", "blackmesa", "steam_app_362890"]},
   {"name": "Half-Life: Alyx", "matches": ["hlvr.exe", "halflifealyx", "steam_app_546560"]},
   {"name": "Halls of Torment", "matches": ["HallsOfTorment.exe", "hallsoftorment", "steam_app_2218750"]},
   {"name": "Hell Let Loose", "matches": ["HLL-Win64-Shipping.exe", "hellletloose", "steam_app_686810"]},
