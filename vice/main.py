@@ -79,6 +79,29 @@ def _load_default_games() -> list[dict]:
 
 _DEFAULT_GAMES: list[dict] = _load_default_games()
 
+
+def _best_game_match(entries, haystacks) -> Optional[str]:
+    """Name of the entry whose longest needle matches, or None.
+
+    Needles are substrings, so a short one swallows a longer one that is more
+    specific: "hades" matches Hades II's "hades2.exe", and a generic
+    "client-win64-shipping.exe" matches every Unreal game that ships under
+    that name. Taking the longest match rather than the first in list order
+    means the specific entry wins wherever the two overlap, and it makes a
+    Steam id safe to use even when a longer id starts with it
+    (steam_app_400 vs Garry's Mod's steam_app_4000). Equal lengths keep list
+    order, so nothing else moves.
+    """
+    best_name: Optional[str] = None
+    best_len = 0
+    for name, matches in entries:
+        for needle in matches or []:
+            n = (needle or "").lower()
+            # Length first: it is cheap and skips most substring scans.
+            if len(n) > best_len and any(n in h for h in haystacks):
+                best_name, best_len = name, len(n)
+    return best_name
+
 PID_FILE    = Path("/tmp/vice/vice.pid")
 SOCKET_FILE = Path("/tmp/vice/vice.sock")
 USER_BIN_DIR = actual_home_dir() / ".local" / "bin"
@@ -850,17 +873,9 @@ class ViceDaemon:
         cls  = (win.get("class") or "").lower()
         haystacks = (proc, cls)
         # User custom games first — explicit user intent beats the bundled list.
-        for g in self.cfg.discord.custom_games:
-            for needle in g.matches:
-                n = (needle or "").lower()
-                if n and any(n in h for h in haystacks):
-                    return g.name
-        for g in _DEFAULT_GAMES:
-            for needle in g.get("matches") or []:
-                n = (needle or "").lower()
-                if n and any(n in h for h in haystacks):
-                    return g["name"]
-        return None
+        custom = [(g.name, g.matches) for g in self.cfg.discord.custom_games]
+        bundled = [(g["name"], g.get("matches")) for g in _DEFAULT_GAMES]
+        return _best_game_match(custom, haystacks) or _best_game_match(bundled, haystacks)
 
     def _get_status(self) -> dict:
         return {
