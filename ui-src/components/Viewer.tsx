@@ -2,6 +2,7 @@ import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 
 import {api} from '../lib/api';
 import {useEscape} from '../lib/escape';
+import {DEFAULT_MARK_COLOR, MARK_COLORS} from '../lib/palette';
 import {useExitTransition} from '../lib/exit';
 import {formatBytes, formatDuration} from '../lib/format';
 import {
@@ -12,23 +13,15 @@ import {
   useVideoFailure,
   videoFailureMessage,
 } from '../lib/playback';
-import {clipTitle, type Clip, type Highlight} from '../lib/types';
+import {clipTitle, imageTitle, type Clip, type Highlight} from '../lib/types';
 import {IconClose} from './Icons';
+import {InlineRename} from './InlineRename';
 import {t, tNode} from '../lib/i18n';
 
 /** Cycled by index as highlights are added, so a clip's marks stay distinct. */
-const HIGHLIGHT_COLORS = [
-  '#f59e0b',
-  '#ef4444',
-  '#22c55e',
-  '#3b82f6',
-  '#ec4899',
-  '#8b5cf6',
-  '#06b6d4',
-  '#f97316',
-];
+const HIGHLIGHT_COLORS = MARK_COLORS;
 
-const DEFAULT_HIGHLIGHT_COLOR = HIGHLIGHT_COLORS[0];
+const DEFAULT_HIGHLIGHT_COLOR = DEFAULT_MARK_COLOR;
 
 export interface ViewerProps {
   /** The clip on screen, or null when the viewer is closed. */
@@ -40,11 +33,50 @@ export interface ViewerProps {
   onSelect: (slug: string) => void;
   onClose: () => void;
   onTrim: (clip: Clip) => void;
+  /** True while the trim modal is open over the viewer or the player bar. */
+  trimOpen: boolean;
   onShare: (clip: Clip) => void;
   onReveal: (clip: Clip) => void;
   onDelete: (clip: Clip) => void;
   onOpenExternally: (clip: Clip) => void;
+  onRename: (clip: Clip, name: string) => void;
   notify: (title: string, detail?: string, tone?: 'accent' | 'error') => void;
+}
+
+/**
+ * Playback volume, remembered per viewer rather than per clip.
+ *
+ * localStorage rather than the daemon's config: this is a property of the
+ * window you are watching in, not a recording setting, and the native window
+ * cannot always write it, which is only ever a forgotten level (#174).
+ */
+const VOLUME_KEY = 'vice-volume';
+const MUTED_KEY = 'vice-muted';
+
+function storedVolume(): number {
+  try {
+    const raw = Number(localStorage.getItem(VOLUME_KEY));
+    return Number.isFinite(raw) && raw >= 0 && raw <= 1 ? raw : 1;
+  } catch {
+    return 1;
+  }
+}
+
+function storedMuted(): boolean {
+  try {
+    return localStorage.getItem(MUTED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function remember(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // A private window or a WebKit build that refuses storage. The level
+    // still applies to this session, it just does not survive a restart.
+  }
 }
 
 /**
@@ -72,6 +104,7 @@ export function Viewer(props: ViewerProps) {
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState({current: 0, duration: 0});
   const [paused, setPaused] = useState(true);
   const [preparing, setPreparing] = useState(false);
@@ -80,6 +113,11 @@ export function Viewer(props: ViewerProps) {
     null,
   );
   const [renaming, setRenaming] = useState<string | null>(null);
+  const [renamingTitle, setRenamingTitle] = useState(false);
+  const [volume, setVolume] = useState(storedVolume);
+  const [muted, setMuted] = useState(storedMuted);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [grabbing, setGrabbing] = useState(false);
   const failed = useVideoFailure(videoRef);
 
   const index = clip ? clips.findIndex(c => c.slug === clip.slug) : -1;
@@ -88,12 +126,18 @@ export function Viewer(props: ViewerProps) {
   // Attach the source only when it actually changes. Stepping back to the clip
   // already loaded must not reload it, because a fresh load is what counts as
   // a view.
+  //
+  // Nothing here starts playing while trim is open. Renaming from the trim
+  // window changes the clip's slug, which re-attaches the source, and without
+  // the guard that put this clip's audio back underneath trim's own preview of
+  // the same clip (#175).
+  const trimOpen = props.trimOpen;
   useLayoutEffect(() => {
     const video = videoRef.current;
     if (!video || !clip) return;
     const src = playbackUrl(clip);
     if (video.getAttribute('src') === src) {
-      playQuietly(video);
+      if (!trimOpen) playQuietly(video);
       return;
     }
     video.pause();
@@ -101,11 +145,11 @@ export function Viewer(props: ViewerProps) {
     video.load();
     setPreparing(clipNeedsProxy(clip));
     setPosition({current: 0, duration: 0});
-    playQuietly(video);
+    if (!trimOpen) playQuietly(video);
     void api
       .markViewed(clip.slug)
       .catch(err => console.debug('Recording the view failed', err));
-  }, [clip]);
+  }, [clip, trimOpen]);
 
   // Release the decoder when the viewer goes, not merely pause it.
   useEffect(() => {
@@ -116,6 +160,82 @@ export function Viewer(props: ViewerProps) {
     video.removeAttribute('src');
     video.load();
   }, [open]);
+
+  // Applied on every render rather than only on change: attaching a new source
+  // resets the element's own volume, so a clip stepped to at 20% would come
+  // back at full blast.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.volume = volume;
+    video.muted = muted;
+  });
+
+  useEffect(() => {
+    const sync = () => setFullscreen(document.fullscreenElement === stageRef.current);
+    document.addEventListener('fullscreenchange', sync);
+    return () => document.removeEventListener('fullscreenchange', sync);
+  }, []);
+
+  // Leaving the viewer while still fullscreen would strand the whole window
+  // there with nothing on it.
+  useEffect(() => {
+    if (open || document.fullscreenElement !== stageRef.current) return;
+    void document.exitFullscreen().catch(() => undefined);
+  }, [open]);
+
+  const toggleFullscreen = useCallback(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    if (document.fullscreenElement === stage) {
+      void document.exitFullscreen().catch(() => undefined);
+    } else {
+      void stage.requestFullscreen().catch(err => {
+        props.notify(t('viewer.errFullscreen'), (err as Error).message, 'error');
+      });
+    }
+  }, [props]);
+
+  const applyVolume = useCallback((next: number) => {
+    // Rounded before it is stored: a pointer position divided by a track width
+    // is 0.39999999999999963, and that is what ends up in localStorage and in
+    // the element otherwise.
+    const level = round3(clamp01(next));
+    setVolume(level);
+    remember(VOLUME_KEY, String(level));
+    // Dragging the slider up off zero is an unmute; making the user press the
+    // speaker as well would be a second gesture for one intention.
+    if (level > 0) {
+      setMuted(false);
+      remember(MUTED_KEY, '0');
+    }
+  }, []);
+
+  const toggleMuted = useCallback(() => {
+    setMuted(prev => {
+      remember(MUTED_KEY, prev ? '0' : '1');
+      return !prev;
+    });
+  }, []);
+
+  const saveFrame = useCallback(async () => {
+    const video = videoRef.current;
+    if (!clip || !video || grabbing) return;
+    setGrabbing(true);
+    try {
+      const result = await api.saveFrame(clip.slug, video.currentTime);
+      if (result.ok === false) throw new Error(result.error || t('viewer.errSaveFrame'));
+      props.notify(
+        result.copied === false ? t('viewer.frameSavedNotCopied') : t('viewer.frameSaved'),
+        result.copy_error || imageTitle(result),
+        'accent',
+      );
+    } catch (err) {
+      props.notify(t('viewer.errSaveFrame'), (err as Error).message, 'error');
+    } finally {
+      setGrabbing(false);
+    }
+  }, [clip, grabbing, props]);
 
   const step = useCallback(
     (delta: number) => {
@@ -142,11 +262,23 @@ export function Viewer(props: ViewerProps) {
     }
   }, [clip, highlights, onHighlightsChange, props]);
 
-  useEscape(open, onClose);
+  // Escape in fullscreen belongs to fullscreen. Without this the one press
+  // both leaves fullscreen and closes the viewer behind it, and the clip the
+  // user was watching is simply gone.
+  useEscape(open, useCallback(() => {
+    if (document.fullscreenElement) return;
+    onClose();
+  }, [onClose]));
 
   useEffect(() => {
     if (closing) videoRef.current?.pause();
   }, [closing]);
+
+  // Trim opens over a clip that may still be playing, and its own preview is a
+  // second video of the same audio. Stop this one rather than layering them.
+  useEffect(() => {
+    if (trimOpen) videoRef.current?.pause();
+  }, [trimOpen, clip]);
 
   useEffect(() => {
     if (!open) return;
@@ -162,11 +294,20 @@ export function Viewer(props: ViewerProps) {
       } else if (e.key === 'h' || e.key === 'H') {
         e.preventDefault();
         void addHighlight();
+      } else if (e.key === 'f' || e.key === 'F') {
+        e.preventDefault();
+        toggleFullscreen();
+      } else if (e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        void saveFrame();
+      } else if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        toggleMuted();
       }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [open, step, addHighlight]);
+  }, [open, step, addHighlight, toggleFullscreen, saveFrame, toggleMuted]);
 
   if (!mounted || !clip) return null;
 
@@ -272,7 +413,24 @@ export function Viewer(props: ViewerProps) {
           aria-label={clipTitle(clip)}>
           <header className="viewer-head">
             <div className="viewer-heading">
-              <h2>{clipTitle(clip)}</h2>
+              {renamingTitle ? (
+                <InlineRename
+                  className="viewer-rename"
+                  label={t('card.nameLabel')}
+                  initial={clipTitle(clip)}
+                  onCancel={() => setRenamingTitle(false)}
+                  onSubmit={name => {
+                    setRenamingTitle(false);
+                    props.onRename(clip, name);
+                  }}
+                />
+              ) : (
+                <h2
+                  title={t('viewer.doubleClickRename')}
+                  onDoubleClick={() => setRenamingTitle(true)}>
+                  {clipTitle(clip)}
+                </h2>
+              )}
               <p className="mono">{meta}</p>
             </div>
             {clips.length > 1 ? (
@@ -296,12 +454,35 @@ export function Viewer(props: ViewerProps) {
               aria-label={t('viewer.nextClip')}>
               <Chevron dir="right" />
             </button>
+            <button
+              type="button"
+              className="viewer-nav"
+              onClick={() => void saveFrame()}
+              disabled={grabbing || clip.unreadable}
+              title={t('viewer.saveFrameHint')}
+              aria-label={t('viewer.saveFrame')}>
+              <CameraGlyph />
+            </button>
+            <button
+              type="button"
+              className="viewer-nav"
+              onClick={toggleFullscreen}
+              aria-pressed={fullscreen}
+              title={t('viewer.fullscreenHint')}
+              aria-label={fullscreen ? t('viewer.exitFullscreen') : t('viewer.fullscreen')}>
+              <FullscreenGlyph exit={fullscreen} />
+            </button>
             <button type="button" className="modal-close" onClick={onClose} aria-label={t('common.close')}>
               <IconClose size={15} />
             </button>
           </header>
 
-          <div className="viewer-stage" onClick={toggle}>
+          <div
+            className="viewer-stage"
+            ref={stageRef}
+            data-fullscreen={fullscreen || undefined}
+            onClick={toggle}
+            onDoubleClick={toggleFullscreen}>
             <video
               ref={videoRef}
               className="viewer-video"
@@ -343,6 +524,35 @@ export function Viewer(props: ViewerProps) {
               <div className="video-overlay" onClick={e => e.stopPropagation()}>
                 <span className="video-spinner" aria-hidden="true" />
                 <p>{t('viewer.preparingPreview')}</p>
+              </div>
+            ) : null}
+
+            {/* Only reachable in fullscreen, where the modal's own timeline
+                and the player bar are outside the fullscreened element. */}
+            {fullscreen ? (
+              <div
+                className="viewer-fs-bar"
+                onClick={e => e.stopPropagation()}
+                onDoubleClick={e => e.stopPropagation()}>
+                <span className="mono player-tc">{formatDuration(position.current, true)}</span>
+                <Scrubber
+                  percent={percent}
+                  onSeek={ratio => seekTo(videoRef.current, ratio * duration)}
+                />
+                <span className="mono player-tc">{formatDuration(duration, true)}</span>
+                <VolumeControl
+                  volume={volume}
+                  muted={muted}
+                  onChange={applyVolume}
+                  onToggleMute={toggleMuted}
+                />
+                <button
+                  type="button"
+                  className="player-btn"
+                  onClick={toggleFullscreen}
+                  aria-label={t('viewer.exitFullscreen')}>
+                  <FullscreenGlyph exit />
+                </button>
               </div>
             ) : null}
 
@@ -428,8 +638,12 @@ export function Viewer(props: ViewerProps) {
                     />
                     <span className="hl-time mono">{formatDuration(h.time, true)}</span>
                     {renaming === h.id ? (
-                      <HighlightRename
+                      <InlineRename
+                        className="hl-rename"
+                        label={t('viewer.highlightLabel')}
                         initial={h.label}
+                        emptyFallback={t('viewer.highlight')}
+                        stopPropagation
                         onCancel={() => setRenaming(null)}
                         onSubmit={label => {
                           setRenaming(null);
@@ -493,11 +707,14 @@ export function Viewer(props: ViewerProps) {
           paused={paused}
           current={position.current}
           duration={duration}
+          volume={volume}
+          muted={muted}
           canStepBack={index > 0}
           canStepForward={index >= 0 && index < clips.length - 1}
           onToggle={toggle}
           onStep={step}
-          onSeek={ratio => seekTo(videoRef.current, ratio * duration)}
+          onVolume={applyVolume}
+          onToggleMute={toggleMuted}
           onShare={() => props.onShare(clip)}
           onClose={onClose}
         />
@@ -518,16 +735,27 @@ export function Viewer(props: ViewerProps) {
   );
 }
 
+/**
+ * The bar under the viewer.
+ *
+ * It used to carry a second scrub track driven by the same playhead as the
+ * modal's own timeline, which meant two playheads for one video and no volume
+ * control anywhere. The timeline above owns seeking, because it is the one
+ * with the highlight markers on it, so the space here went to the audio (#174).
+ */
 function PlayerBar({
   clip,
   paused,
   current,
   duration,
+  volume,
+  muted,
   canStepBack,
   canStepForward,
   onToggle,
   onStep,
-  onSeek,
+  onVolume,
+  onToggleMute,
   onShare,
   onClose,
 }: {
@@ -535,17 +763,17 @@ function PlayerBar({
   paused: boolean;
   current: number;
   duration: number;
+  volume: number;
+  muted: boolean;
   canStepBack: boolean;
   canStepForward: boolean;
   onToggle: () => void;
   onStep: (delta: number) => void;
-  onSeek: (ratio: number) => void;
+  onVolume: (next: number) => void;
+  onToggleMute: () => void;
   onShare: () => void;
   onClose: () => void;
 }) {
-  const trackRef = useRef<HTMLDivElement>(null);
-  const percent = duration > 0 ? (current / duration) * 100 : 0;
-
   return (
     <div className="player-bar">
       <div className="player-clip">
@@ -578,19 +806,16 @@ function PlayerBar({
         </button>
       </div>
 
-      <div className="player-scrub">
-        <span className="mono player-tc">{formatDuration(current, true)}</span>
-        <div
-          className="player-track"
-          ref={trackRef}
-          onClick={e => {
-            const rect = trackRef.current?.getBoundingClientRect();
-            if (rect) onSeek(clamp01((e.clientX - rect.left) / rect.width));
-          }}>
-          <div className="player-fill" style={{width: `${percent}%`}} />
-          <div className="player-knob" style={{left: `${percent}%`}} />
-        </div>
-        <span className="mono player-tc">{formatDuration(duration, true)}</span>
+      <div className="player-audio">
+        <span className="mono player-tc">
+          {formatDuration(current, true)} / {formatDuration(duration, true)}
+        </span>
+        <VolumeControl
+          volume={volume}
+          muted={muted}
+          onChange={onVolume}
+          onToggleMute={onToggleMute}
+        />
       </div>
 
       <div className="player-extra">
@@ -600,6 +825,125 @@ function PlayerBar({
         <button type="button" className="player-btn" onClick={onClose} aria-label={t('viewer.closePlayer')}>
           <IconClose size={15} />
         </button>
+      </div>
+    </div>
+  );
+}
+
+/** A seekable track. Click anywhere, or press and drag along it. */
+function Scrubber({percent, onSeek}: {percent: number; onSeek: (ratio: number) => void}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+
+  const ratioAt = (clientX: number): number | null => {
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect || !rect.width) return null;
+    return clamp01((clientX - rect.left) / rect.width);
+  };
+
+  const begin = (event: React.PointerEvent) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const first = ratioAt(event.clientX);
+    if (first !== null) onSeek(first);
+
+    const move = (moveEvent: PointerEvent) => {
+      const next = ratioAt(moveEvent.clientX);
+      if (next !== null) onSeek(next);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+    };
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+  };
+
+  return (
+    <div className="player-track" ref={trackRef} onPointerDown={begin}>
+      <div className="player-fill" style={{width: `${percent}%`}} />
+      <div className="player-knob" style={{left: `${percent}%`}} />
+    </div>
+  );
+}
+
+function VolumeControl({
+  volume,
+  muted,
+  onChange,
+  onToggleMute,
+}: {
+  volume: number;
+  muted: boolean;
+  onChange: (next: number) => void;
+  onToggleMute: () => void;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  // Muted shows an empty track, so the control always agrees with what is
+  // coming out of the speakers rather than with the number behind it.
+  const percent = (muted ? 0 : volume) * 100;
+
+  const levelAt = (clientX: number): number | null => {
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect || !rect.width) return null;
+    return clamp01((clientX - rect.left) / rect.width);
+  };
+
+  const begin = (event: React.PointerEvent) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const first = levelAt(event.clientX);
+    if (first !== null) onChange(first);
+
+    const move = (moveEvent: PointerEvent) => {
+      const next = levelAt(moveEvent.clientX);
+      if (next !== null) onChange(next);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move, true);
+      window.removeEventListener('pointerup', up, true);
+      window.removeEventListener('pointercancel', up, true);
+    };
+    window.addEventListener('pointermove', move, true);
+    window.addEventListener('pointerup', up, true);
+    window.addEventListener('pointercancel', up, true);
+  };
+
+  return (
+    <div className="player-volume">
+      <button
+        type="button"
+        className="player-btn"
+        onClick={onToggleMute}
+        aria-pressed={muted}
+        title={muted ? t('viewer.unmuteHint') : t('viewer.muteHint')}
+        aria-label={muted ? t('viewer.unmute') : t('viewer.mute')}>
+        <SpeakerGlyph level={muted ? 0 : volume} />
+      </button>
+      <div
+        className="player-track player-vol-track"
+        ref={trackRef}
+        role="slider"
+        tabIndex={0}
+        aria-label={t('viewer.volume')}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(percent)}
+        onPointerDown={begin}
+        onKeyDown={e => {
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            e.stopPropagation();
+            onChange(volume - 0.05);
+          } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            e.stopPropagation();
+            onChange(volume + 0.05);
+          }
+        }}>
+        <div className="player-fill" style={{width: `${percent}%`}} />
+        <div className="player-knob" style={{left: `${percent}%`}} />
       </div>
     </div>
   );
@@ -646,51 +990,6 @@ function ColorPicker({
         />
       ))}
     </div>
-  );
-}
-
-function HighlightRename({
-  initial,
-  onSubmit,
-  onCancel,
-}: {
-  initial: string;
-  onSubmit: (label: string) => void;
-  onCancel: () => void;
-}) {
-  const [value, setValue] = useState(initial);
-  const done = useRef(false);
-
-  const submit = () => {
-    if (done.current) return;
-    done.current = true;
-    const next = value.trim() || t('viewer.highlight');
-    if (next === initial) onCancel();
-    else onSubmit(next);
-  };
-
-  return (
-    <input
-      className="hl-rename"
-      value={value}
-      autoFocus
-      aria-label={t('viewer.highlightLabel')}
-      onClick={e => e.stopPropagation()}
-      onChange={e => setValue(e.target.value)}
-      onFocus={e => e.target.select()}
-      onBlur={submit}
-      onKeyDown={e => {
-        e.stopPropagation();
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          submit();
-        }
-        if (e.key === 'Escape') {
-          done.current = true;
-          onCancel();
-        }
-      }}
-    />
   );
 }
 
@@ -741,6 +1040,37 @@ const PauseGlyph = () => (
 const StepGlyph = ({dir}: {dir: 'back' | 'forward'}) => (
   <svg viewBox="0 0 24 24" width={13} height={13} fill="currentColor" aria-hidden="true">
     <path d={dir === 'back' ? 'M6 4h2v16H6zM20 4 9.5 12 20 20z' : 'M18 4h-2v16h2zM4 4l10.5 8L4 20z'} />
+  </svg>
+);
+const CameraGlyph = () => (
+  <svg {...stroke} width={15} height={15} strokeWidth={2}>
+    <path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h2L8 4.5h8L17.5 7h2A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />
+    <circle cx="12" cy="13" r="3.4" />
+  </svg>
+);
+const FullscreenGlyph = ({exit}: {exit?: boolean}) => (
+  <svg {...stroke} width={15} height={15} strokeWidth={2}>
+    <path
+      d={
+        exit
+          ? 'M9 3v4a2 2 0 0 1-2 2H3M15 3v4a2 2 0 0 0 2 2h4M9 21v-4a2 2 0 0 0-2-2H3M15 21v-4a2 2 0 0 1 2-2h4'
+          : 'M3 9V5a2 2 0 0 1 2-2h4M21 9V5a2 2 0 0 0-2-2h-4M3 15v4a2 2 0 0 0 2 2h4M21 15v4a2 2 0 0 1-2 2h-4'
+      }
+    />
+  </svg>
+);
+/* Three states rather than two: at a glance the difference between quiet and
+   muted matters more than the exact number on the slider. */
+const SpeakerGlyph = ({level}: {level: number}) => (
+  <svg {...stroke} width={15} height={15} strokeWidth={2}>
+    <path d="M4 9.5h3L11 6v12L7 14.5H4z" />
+    {level <= 0 ? (
+      <path d="m15 9.5 4.5 5M19.5 9.5l-4.5 5" />
+    ) : level < 0.55 ? (
+      <path d="M14.8 9.8a3 3 0 0 1 0 4.4" />
+    ) : (
+      <path d="M14.8 9.8a3 3 0 0 1 0 4.4M17.3 7.6a6.5 6.5 0 0 1 0 8.8" />
+    )}
   </svg>
 );
 const ShareGlyph = () => (

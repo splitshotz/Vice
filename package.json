@@ -1,6 +1,6 @@
 {
   "name": "vice",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "private": true,
   "description": "Instant-replay clip recorder for Linux. Node deps are for UI design tooling only; the app itself is Python.",
   "type": "commonjs",

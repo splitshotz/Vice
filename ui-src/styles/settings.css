@@ -702,3 +702,11 @@ select option {
     padding: var(--spacing-4) var(--spacing-4) var(--spacing-2);
   }
 }
+
+/* A capture button with a Clear beside it, for a key that is allowed to be
+   unset. The clip key is not one of those, so it has no pair. */
+.key-pair {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+}

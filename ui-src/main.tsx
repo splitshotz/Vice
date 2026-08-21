@@ -8,6 +8,7 @@ import './styles/base.css';
 import './styles/shell.css';
 import './styles/home.css';
 import './styles/clips.css';
+import './styles/images.css';
 import './styles/viewer.css';
 import './styles/settings.css';
 import './styles/editor.css';
@@ -19,6 +20,7 @@ import {PlaybackProvider} from './state/playback';
 import {AppFrame} from './components/AppFrame';
 import {Home} from './screens/Home';
 import {Clips} from './screens/Clips';
+import {Images} from './screens/Images';
 import {Settings} from './screens/Settings';
 import {Editor} from './screens/Editor';
 import {About} from './screens/About';
@@ -69,6 +71,7 @@ function App() {
 function Screen({view}: {view: string}) {
   if (view === 'home') return <Home />;
   if (view === 'clips') return <Clips />;
+  if (view === 'images') return <Images />;
   if (view === 'settings') return <Settings />;
   if (view === 'editor') return <Editor />;
   return <About />;

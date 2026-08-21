@@ -742,6 +742,40 @@ export function Settings() {
             />
           </Row>
 
+          <Row label={t('settings.screenshotKey')} help={t('settings.screenshotKeyHelp')}>
+            <div className="key-pair">
+              <KeyCapture
+                value={draft.screenshotKey}
+                onUnsupported={() =>
+                  notify({kind: 'error', title: t('settings.keyUnsupported'), tone: 'error', holdMs: 4000})
+                }
+                onCapture={screenshotKey => {
+                  update({screenshotKey});
+                  void persistNow(
+                    {hotkeys: {screenshot: screenshotKey}},
+                    () => say(t('settings.screenshotKeyNow', {key: screenshotKey})),
+                    t('settings.errSaveKey'),
+                  );
+                }}
+              />
+              {draft.screenshotKey ? (
+                <button
+                  type="button"
+                  className="btn btn-quiet btn-sm"
+                  onClick={() => {
+                    update({screenshotKey: ''});
+                    void persistNow(
+                      {hotkeys: {screenshot: ''}},
+                      () => say(t('settings.screenshotKeyCleared')),
+                      t('settings.errSaveKey'),
+                    );
+                  }}>
+                  {t('settings.clearKey')}
+                </button>
+              ) : null}
+            </div>
+          </Row>
+
           <Row
             label={t('settings.clipPresets')}
             stack
@@ -777,6 +811,16 @@ export function Settings() {
               value={draft.directory}
               placeholder="~/Videos/Vice"
               onChange={directory => update({directory})}
+            />
+          </Row>
+
+          <Row label={t('settings.imageDirectory')} help={t('settings.imageDirectoryHelp')}>
+            <TextField
+              label={t('settings.imageDirectory')}
+              wide
+              value={draft.imageDirectory}
+              placeholder="~/Pictures/Vice"
+              onChange={imageDirectory => update({imageDirectory})}
             />
           </Row>
 

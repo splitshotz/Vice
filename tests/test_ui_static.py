@@ -359,6 +359,7 @@ class SettingsCoverageTests(unittest.TestCase):
             "tag_clips_with_game",
             "auto_playlist_by_game",
             "clip_name_template",
+            "image_directory",
             "cloudflare_tunnel",
             "check_on_start",
             "sound_volume",
@@ -368,15 +369,23 @@ class SettingsCoverageTests(unittest.TestCase):
         ):
             self.assertIn(key, self.draft, f"{key} is never written back")
 
-    def test_all_five_custom_sounds_are_offered(self) -> None:
+    def test_every_custom_sound_is_offered(self) -> None:
         for key in (
             "clip_sound",
             "clip_failed_sound",
             "session_start_sound",
             "session_end_sound",
             "highlight_sound",
+            "screenshot_sound",
         ):
             self.assertIn(key, self.draft)
+
+    def test_the_screenshot_key_can_be_set_and_cleared(self) -> None:
+        self.assertIn("screenshotKey", self.draft)
+        self.assertIn("screenshot: draft.screenshotKey", self.draft)
+        # Unset is a legitimate value for this one, so there has to be a way
+        # back to it. Every other key capture in Settings is always bound.
+        self.assertIn("settings.clearKey", self.settings)
 
     def test_encoder_dropdown_offers_av1(self) -> None:
         self.assertIn("av1_nvenc", self.settings)

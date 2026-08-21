@@ -952,6 +952,40 @@ kbd {
   color: var(--color-text-secondary);
 }
 
+/* The two key fields on the second page, and the slider on the third. Both
+   sit under prose rather than in a settings row, so they carry their own
+   spacing rather than borrowing the Row rules. */
+.tut-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-3);
+  margin-top: var(--spacing-4);
+}
+
+.tut-key {
+  flex: 1 1 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tut-key > span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.tut-buffer {
+  margin: var(--spacing-4) 0 var(--spacing-2);
+}
+
+.tut-note {
+  margin: var(--spacing-3) 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--color-text-secondary);
+}
+
 .tut-dots {
   flex: 1;
   display: flex;

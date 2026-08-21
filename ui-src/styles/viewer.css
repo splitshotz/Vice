@@ -48,6 +48,20 @@
   color: var(--color-text-secondary);
 }
 
+.viewer-rename {
+  width: 100%;
+  padding: 3px 8px;
+  border: none;
+  border-radius: var(--radius-inner);
+  background: var(--recessed);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  outline: 2px solid var(--color-accent);
+}
+
 .viewer-count {
   flex: none;
   font-size: 11px;
@@ -533,12 +547,27 @@ kbd {
   transform: scale(0.94);
 }
 
-.player-scrub {
+/* Was the scrub region. The modal's own timeline is the only playhead now,
+   so this width carries the readout and the level instead (#174). */
+.player-audio {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: var(--spacing-2);
+  justify-content: space-between;
+  gap: var(--spacing-3);
   min-width: 0;
+}
+
+.player-volume {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  width: 170px;
+  flex: none;
+}
+
+.player-vol-track {
+  flex: 1;
 }
 
 .player-tc {
@@ -710,4 +739,73 @@ kbd {
   min-width: 0;
   font-size: 11.5px;
   color: var(--color-text-disabled);
+}
+
+/* ── fullscreen ─────────────────────────────────────────────────── */
+
+.viewer-stage:fullscreen {
+  margin: 0;
+  border-radius: 0;
+  aspect-ratio: auto;
+  width: 100%;
+  height: 100%;
+}
+
+.viewer-stage[data-fullscreen] .viewer-timebadge {
+  bottom: 76px;
+}
+
+.viewer-fs-bar {
+  position: absolute;
+  left: var(--spacing-4);
+  right: var(--spacing-4);
+  bottom: var(--spacing-4);
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  padding: var(--spacing-2) var(--spacing-3);
+  border-radius: var(--radius-element);
+  background: var(--color-background-popover);
+  cursor: default;
+}
+
+.viewer-fs-bar .player-tc {
+  color: var(--color-text-primary);
+}
+
+/* ── trim heading ───────────────────────────────────────────────── */
+
+.trim-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-2);
+  min-width: 0;
+}
+
+.trim-head-label {
+  flex: none;
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.trim-head-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+
+.trim-rename {
+  min-width: 0;
+  flex: 1;
+  padding: 2px 8px;
+  border: none;
+  border-radius: var(--radius-inner);
+  background: var(--recessed);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  outline: 2px solid var(--color-accent);
 }
