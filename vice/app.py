@@ -596,6 +596,7 @@ def _raise_existing_window() -> bool:
 def main() -> None:
     global DEBUG_MODE
     debug = "--debug" in sys.argv[1:]
+    startup_launch = "--startup" in sys.argv[1:]
     DEBUG_MODE = debug
 
     normalize_runtime_environment()
@@ -610,10 +611,12 @@ def main() -> None:
             log.info("Could not raise it, so nothing to do here")
         sys.exit(0)
 
+    start_minimized = False
     try:
         from .config import load as load_config
         cfg  = load_config()
         port = cfg.sharing.port
+        start_minimized = startup_launch and cfg.ui.start_minimized is True
     except Exception as exc:
         log.error("Failed to load config: %s", exc)
         port = 8765
@@ -648,7 +651,7 @@ def main() -> None:
     log.info("Server ready at %s, opening window", server_url)
     try:
         import webview  # type: ignore[import]
-        _run_webview(server_url)
+        _run_webview(server_url, start_minimized=start_minimized)
         log.info("Window closed")
     except ImportError:
         log.warning("pywebview not installed, falling back to browser")
@@ -950,7 +953,43 @@ def _close_window_after_bridge(win) -> None:
     threading.Thread(target=close, name="window-close", daemon=True).start()
 
 
-def _run_webview(url: str) -> None:
+def _copy_text_to_clipboard(text: str) -> bool:
+    """Copy via wl-copy/xclip/xsel; DEVNULL stops selection owners holding stderr."""
+    payload = (text or "").encode("utf-8")
+    preview = (text or "")[:80].replace("\n", "\\n")
+    log.debug("copy_to_clipboard: len=%d preview=%r", len(text or ""), preview)
+    attempts = (["wl-copy"],
+                ["xclip", "-selection", "clipboard"],
+                ["xsel", "--clipboard", "--input"])
+    for cmd in attempts:
+        proc = None
+        try:
+            proc = subprocess.Popen(
+                cmd,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            proc.communicate(input=payload, timeout=2.0)
+            log.debug("copy_to_clipboard: %s rc=%s", cmd[0], proc.returncode)
+            if proc.returncode == 0:
+                return True
+        except FileNotFoundError:
+            log.debug("copy_to_clipboard: %s not installed", cmd[0])
+        except subprocess.TimeoutExpired:
+            log.warning("copy_to_clipboard: %s hung, killing", cmd[0])
+            if proc is not None:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+        except Exception as exc:
+            log.warning("copy_to_clipboard: %s raised %s", cmd[0], exc)
+    log.warning("copy_to_clipboard: no backend succeeded")
+    return False
+
+
+def _run_webview(url: str, *, start_minimized: bool = False) -> None:
     _prepare_webview_environment()
     import webview  # type: ignore[import]
 
@@ -1010,43 +1049,8 @@ def _run_webview(url: str) -> None:
                 pass
 
         def copy_to_clipboard(self, text: str) -> bool:
-            """Copy `text` to the system clipboard via wl-copy / xclip / xsel.
-
-            Invoked from JS as window.pywebview.api.copy_to_clipboard(text).
-            QtWebEngine's in-page Clipboard API is unreliable (and has been
-            seen to crash the render process) on http:// origins, so we bypass
-            it here. Every attempt is logged at DEBUG level; enable --debug
-            to capture the trace in ~/.local/share/vice/vice-debug.log.
-            """
-            import subprocess as _sp
-            payload = (text or "").encode("utf-8")
-            preview = (text or "")[:80].replace("\n", "\\n")
-            log.debug("copy_to_clipboard: len=%d preview=%r", len(text or ""), preview)
-            attempts = (["wl-copy"],
-                        ["xclip", "-selection", "clipboard"],
-                        ["xsel", "--clipboard", "--input"])
-            for cmd in attempts:
-                p = None
-                try:
-                    p = _sp.Popen(cmd, stdin=_sp.PIPE,
-                                  stdout=_sp.DEVNULL, stderr=_sp.PIPE)
-                    _, stderr = p.communicate(input=payload, timeout=2.0)
-                    log.debug("copy_to_clipboard: %s rc=%s stderr=%r",
-                              cmd[0], p.returncode,
-                              (stderr or b"").decode(errors="replace")[:200])
-                    if p.returncode == 0:
-                        return True
-                except FileNotFoundError:
-                    log.debug("copy_to_clipboard: %s not installed", cmd[0])
-                except _sp.TimeoutExpired:
-                    log.warning("copy_to_clipboard: %s hung, killing", cmd[0])
-                    if p is not None:
-                        try: p.kill()
-                        except Exception: pass
-                except Exception as exc:
-                    log.warning("copy_to_clipboard: %s raised %s", cmd[0], exc)
-            log.warning("copy_to_clipboard: no backend succeeded")
-            return False
+            """Copy via the native bridge; QtWebEngine's in-page API is unreliable."""
+            return _copy_text_to_clipboard(text)
 
     api = _API()
 
@@ -1069,6 +1073,7 @@ def _run_webview(url: str) -> None:
         background_color="#080b12",
         text_select=False,
         zoomable=False,
+        hidden=start_minimized,
     )
     api._bind(win)
 
@@ -1086,6 +1091,18 @@ def _run_webview(url: str) -> None:
     )
     tray_controller.start()
     api._bind_tray(tray_controller)
+
+    def _after_webview_ready() -> None:
+        if not start_minimized:
+            return
+        # A hidden window never fires before_show, so put the tray up here.
+        # Without a tray host there is nowhere to restore from: show normally.
+        tray_controller.install_tray()
+        if tray_controller.tray_available:
+            win.hide()
+        else:
+            log.info("No tray for a minimized startup; showing the window")
+            win.show()
 
     # Pick the fastest available pywebview backend. QtWebEngine (Chromium) is
     # GPU-accelerated and sidesteps WebKit2GTK's software-compositing issues
@@ -1117,11 +1134,14 @@ def _run_webview(url: str) -> None:
             exc,
         )
 
-    _start_webview_with_fallback(webview, gui, _enable_gtk_workarounds)
+    _start_webview_with_fallback(
+        webview, gui, _enable_gtk_workarounds,
+        func=_after_webview_ready if start_minimized else None,
+    )
     log.info("Window closed")
 
 
-def _start_webview_with_fallback(webview, gui, enable_gtk_workarounds) -> None:
+def _start_webview_with_fallback(webview, gui, enable_gtk_workarounds, func=None) -> None:
     """Start pywebview, recovering from QtWebEngine startup failures.
 
     QtWebEngine reads its rendering flags during process initialization. A
@@ -1130,8 +1150,11 @@ def _start_webview_with_fallback(webview, gui, enable_gtk_workarounds) -> None:
     GTK, which keeps NVIDIA and Wayland systems usable when Qt's GPU path dies
     before it can create a window (issue #203).
     """
+    options = {"gui": gui, "debug": False, "private_mode": False}
+    if func is not None:
+        options["func"] = func
     try:
-        webview.start(gui=gui, debug=False, private_mode=False)
+        webview.start(**options)
     except Exception:
         log.exception("webview.start raised, backend=%s", gui)
         if gui != "qt":
@@ -1144,7 +1167,8 @@ def _start_webview_with_fallback(webview, gui, enable_gtk_workarounds) -> None:
         # is the last native backend available before the browser fallback.
         log.warning("Retrying with the GTK WebKit backend")
         enable_gtk_workarounds()
-        webview.start(gui=None, debug=False, private_mode=False)
+        fallback_options = dict(options, gui=None)
+        webview.start(**fallback_options)
 
 
 if __name__ == "__main__":

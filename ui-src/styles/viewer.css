@@ -1,7 +1,5 @@
-/* Viewer modal, the player bar under it, highlights and the trim modal. */
+/* Viewer modal, its stage transport, highlights and the trim modal. */
 
-/* The scrim lays the modal and its bar out as one column, so the bar inherits
-   the modal's width and centring instead of measuring them. */
 .viewer-scrim {
   align-items: center;
 }
@@ -9,15 +7,14 @@
 .viewer-stack {
   width: min(880px, 100%);
   max-height: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
 }
 
 .viewer {
+  --viewer-top-height: 64px;
+  --viewer-control-height: 70px;
   width: 100%;
   min-height: 0;
-  overflow: hidden;
+  overflow-y: auto;
 }
 
 .viewer-head {
@@ -105,6 +102,9 @@
 /* ── stage ──────────────────────────────────────────────────────── */
 
 .viewer-stage {
+  /* Never yield height to the highlight list: the clip keeps its full size
+     however many markers are added, and the modal scrolls instead. */
+  flex: none;
   position: relative;
   margin: 0 var(--spacing-4);
   border-radius: var(--radius-element);
@@ -121,49 +121,47 @@
   object-fit: contain;
 }
 
-.viewer-play {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 62px;
-  height: 62px;
-  display: grid;
-  place-items: center;
-  border: none;
-  border-radius: var(--radius-full);
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  cursor: pointer;
-  opacity: 0;
-  transform: scale(0.85);
-  pointer-events: none;
-  transition:
-    opacity var(--duration-medium) var(--ease-standard),
-    transform var(--duration-medium) var(--vice-ease-spring);
+/* Transport sits below the frame, in normal flow, so it cannot cover the
+   footage or collide with the timeline and highlight list. */
+.viewer-top {
+  flex: none;
 }
 
-.viewer-play svg {
-  width: 24px;
-  height: 24px;
+.viewer-head-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
-/* Visible while paused, and on hover so the target is findable either way. */
-.viewer-play[data-paused],
-.viewer-stage:hover .viewer-play {
-  opacity: 1;
-  transform: scale(1);
+.viewer-controls {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  padding: 7px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-element);
+  background: var(--vice-surface-low);
 }
 
-.viewer-timebadge {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  padding: 4px 9px;
-  border-radius: var(--radius-full);
-  background: rgba(0, 0, 0, 0.62);
-  color: #fff;
-  font-size: 11px;
+.viewer-controls .player-main {
+  width: 32px;
+  height: 32px;
 }
+
+.viewer-controls .player-tc {
+  color: var(--color-text-primary);
+}
+
+.viewer-controls .player-speed-range {
+  width: 72px;
+}
+
+.viewer-controls .player-volume-range {
+  width: 88px;
+}
+
 
 .video-overlay {
   position: absolute;
@@ -211,11 +209,11 @@
 /* ── timeline and highlights ────────────────────────────────────── */
 
 .viewer-bottom {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: var(--spacing-3);
   padding: var(--spacing-3) var(--spacing-4) var(--spacing-4);
-  min-height: 0;
 }
 
 .viewer-timeline {
@@ -229,6 +227,7 @@
 .viewer-progress {
   position: absolute;
   inset: 0 auto 0 0;
+  width: 0;
   border-radius: var(--radius-full);
   background: var(--color-accent);
 }
@@ -236,6 +235,7 @@
 .viewer-playhead {
   position: absolute;
   top: 50%;
+  left: 0;
   width: 13px;
   height: 13px;
   margin-left: -6.5px;
@@ -291,11 +291,15 @@ kbd {
 }
 
 .viewer-hl-list {
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 3px;
-  max-height: 168px;
+  /* A visible slider keeps a long list bounded without squeezing the video. */
+  max-height: min(220px, 30vh);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 .viewer-hl-empty {
@@ -412,6 +416,7 @@ kbd {
 }
 
 .viewer-foot {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -435,71 +440,7 @@ kbd {
   font-size: 12.5px;
 }
 
-/* ── player bar ─────────────────────────────────────────────────── */
-
-.player-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-4);
-  padding: 10px var(--spacing-3);
-  border-radius: var(--radius-container);
-  background: var(--color-background-popover);
-  box-shadow: var(--shadow-high);
-  animation: player-in var(--duration-medium) var(--vice-ease-spring);
-}
-
-@keyframes player-in {
-  from {
-    opacity: 0;
-    transform: translateY(26px);
-  }
-}
-
-.player-clip {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  width: 210px;
-  min-width: 0;
-}
-
-.player-clip img,
-.player-thumb-empty {
-  flex: none;
-  width: 46px;
-  height: 26px;
-  border-radius: 7px;
-  object-fit: cover;
-  background: var(--vice-surface-low);
-}
-
-.player-titles {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.player-titles b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.player-titles span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  color: var(--color-text-disabled);
-}
-
-.player-controls {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
+/* ── stage transport ────────────────────────────────────────────── */
 
 .player-btn {
   width: 30px;
@@ -547,15 +488,19 @@ kbd {
   transform: scale(0.94);
 }
 
-/* Was the scrub region. The modal's own timeline is the only playhead now,
-   so this width carries the readout and the level instead (#174). */
-.player-audio {
-  flex: 1;
+.player-speed {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-3);
-  min-width: 0;
+  gap: 7px;
+  flex: none;
+}
+
+.player-speed-value {
+  min-width: 42px;
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .player-volume {
@@ -565,7 +510,6 @@ kbd {
   flex: none;
 }
 
-
 .player-tc {
   flex: none;
   font-size: 11px;
@@ -573,50 +517,8 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-.player-track {
-  position: relative;
-  flex: 1;
-  height: 6px;
-  border-radius: var(--radius-full);
-  background: var(--control);
-  cursor: pointer;
-}
-
-.player-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: var(--radius-full);
-  background: var(--color-accent);
-}
-
-.player-knob {
-  position: absolute;
-  top: 50%;
-  width: 11px;
-  height: 11px;
-  margin-left: -5.5px;
-  border-radius: var(--radius-full);
-  background: var(--color-accent);
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
-.player-extra {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.player-volume {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-right: 8px;
-  margin-right: 4px;
-  border-right: 1px solid var(--color-border);
-}
-
-.player-volume-range {
+.player-volume-range,
+.player-speed-range {
   appearance: none;
   -moz-appearance: none;
   width: 64px;
@@ -631,10 +533,11 @@ kbd {
 }
 
 /* Chromium / Qt WebEngine */
-.player-volume-range::-webkit-slider-thumb {
+.player-volume-range::-webkit-slider-thumb,
+.player-speed-range::-webkit-slider-thumb {
   appearance: none;
-  width: 11px;
-  height: 11px;
+  width: 12px;
+  height: 12px;
   border: none;
   border-radius: var(--radius-full);
   background: var(--color-accent);
@@ -642,31 +545,36 @@ kbd {
   transition: transform var(--duration-fast) var(--vice-ease-spring);
 }
 
-.player-volume-range:hover::-webkit-slider-thumb {
+.player-volume-range:hover::-webkit-slider-thumb,
+.player-speed-range:hover::-webkit-slider-thumb {
   transform: scale(1.15);
 }
 
-.player-volume-range:active::-webkit-slider-thumb {
+.player-volume-range:active::-webkit-slider-thumb,
+.player-speed-range:active::-webkit-slider-thumb {
   cursor: grabbing;
   transform: scale(1.25);
 }
 
 /* Firefox */
-.player-volume-range::-moz-range-track {
+.player-volume-range::-moz-range-track,
+.player-speed-range::-moz-range-track {
   height: 6px;
   border-radius: var(--radius-full);
   background: var(--control);
 }
 
-.player-volume-range::-moz-range-progress {
+.player-volume-range::-moz-range-progress,
+.player-speed-range::-moz-range-progress {
   height: 6px;
   border-radius: var(--radius-full);
   background: var(--color-accent);
 }
 
-.player-volume-range::-moz-range-thumb {
-  width: 11px;
-  height: 11px;
+.player-volume-range::-moz-range-thumb,
+.player-speed-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
   border: none;
   border-radius: var(--radius-full);
   background: var(--color-accent);
@@ -674,27 +582,34 @@ kbd {
   transition: transform var(--duration-fast) var(--vice-ease-spring);
 }
 
-.player-volume-range:hover::-moz-range-thumb {
+.player-volume-range:hover::-moz-range-thumb,
+.player-speed-range:hover::-moz-range-thumb {
   transform: scale(1.15);
 }
 
-.player-volume-range:active::-moz-range-thumb {
+.player-volume-range:active::-moz-range-thumb,
+.player-speed-range:active::-moz-range-thumb {
   cursor: grabbing;
   transform: scale(1.25);
 }
 
-.player-volume-range:focus-visible {
+.player-volume-range:focus-visible,
+.player-speed-range:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 3px;
 }
 
-@media (max-width: 720px) {
-  .player-clip {
-    display: none;
-  }
+.player-volume-value {
+  min-width: 34px;
+  font-size: 11px;
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
 
-  .player-volume-range {
-    display: none;
+@media (max-width: 720px) {
+  .viewer-controls .player-volume-range {
+    width: 54px;
   }
 }
 
@@ -825,83 +740,46 @@ kbd {
 
 /* ── expanded ───────────────────────────────────────────────────── */
 
-/* The player fills the Vice window rather than going through the Fullscreen
-   API, which QtWebEngine ships with turned off: requestFullscreen rejected
-   with "fullscreen is not supported" on the native window, which is the one
-   place this button matters (#177).
-   
-   The stage lifts out to a fixed box over the scrim, so it does not have to
-   animate from an auto height, which is not interpolable. Growing it on a
-   uniform scale is a zoom rather than a distortion, because the video is
-   object-fit: contain and keeps its own aspect either way. */
+/* QtWebEngine has no Fullscreen API here (#177), so the viewer fills the
+   window itself. The header, seek bar and transport stay above the stage. */
+.viewer[data-expanded] .viewer-top {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 71;
+  height: var(--viewer-top-height);
+  box-sizing: border-box;
+  background: var(--color-background-popover);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.viewer[data-expanded] .viewer-timeline {
+  position: fixed;
+  inset: auto var(--spacing-4) calc(var(--viewer-control-height) + var(--spacing-3));
+  z-index: 71;
+}
+
+.viewer[data-expanded] .viewer-controls {
+  position: fixed;
+  inset: auto 0 0;
+  z-index: 71;
+  height: var(--viewer-control-height);
+  box-sizing: border-box;
+  padding: 0 var(--spacing-4);
+  border: none;
+  border-top: 1px solid var(--color-border);
+  border-radius: 0;
+  background: var(--color-background-popover);
+}
+
 .viewer-stage[data-expanded] {
   position: fixed;
-  inset: 0;
+  inset: var(--viewer-top-height) 0
+    calc(var(--viewer-control-height) + var(--spacing-6));
   /* Over the scrim at 60, under the context menu and the colour picker. */
   z-index: 70;
   margin: 0;
   border-radius: 0;
   aspect-ratio: auto;
-}
-
-.viewer-stage[data-expanded] .viewer-timebadge {
-  bottom: 76px;
-}
-
-/* The play button is centred on the stage, and at window size it would sit
-   right on top of the bar's left end. */
-.viewer-stage[data-expanded] .viewer-play {
-  width: 74px;
-  height: 74px;
-}
-
-/* Idle: the pointer has not moved for a few seconds. The play button is only
-   on screen because the cursor is over the stage, and at window size it always
-   is, so it never went away and sat over the middle of the clip. Paused is
-   different and keeps its button: that one is telling you why nothing is
-   moving. */
-.viewer-stage[data-idle] {
-  cursor: none;
-}
-
-.viewer-stage[data-idle]:hover .viewer-play:not([data-paused]) {
-  opacity: 0;
-  transform: scale(0.85);
-}
-
-.viewer-stage[data-idle] .viewer-expanded-bar {
-  opacity: 0;
-  transform: translateY(10px);
-  pointer-events: none;
-}
-
-.viewer-expanded-bar {
-  position: absolute;
-  left: var(--spacing-4);
-  right: var(--spacing-4);
-  bottom: var(--spacing-4);
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  padding: var(--spacing-2) var(--spacing-3);
-  border-radius: var(--radius-element);
-  background: var(--color-background-popover);
-  cursor: default;
-  animation: bar-rise var(--duration-medium) var(--ease-standard);
-  transition:
-    opacity var(--duration-medium) var(--ease-standard),
-    transform var(--duration-medium) var(--ease-standard);
-}
-
-@keyframes bar-rise {
-  from {
-    transform: translateY(12px);
-    opacity: 0;
-  }
-}
-
-.viewer-expanded-bar .player-tc {
-  color: var(--color-text-primary);
 }
 
 /* ── trim heading ───────────────────────────────────────────────── */

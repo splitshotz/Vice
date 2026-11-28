@@ -281,6 +281,33 @@ class ClosePolicyConfigTests(unittest.TestCase):
             stop.assert_not_called()
             shutdown.assert_not_called()
 
+    def test_minimized_startup_installs_tray_and_shows_when_there_is_none(self) -> None:
+        webview = mock.Mock()
+        with mock.patch.dict("sys.modules", {"webview": webview}), mock.patch.object(
+            vice_app, "_prepare_webview_environment"
+        ), mock.patch.object(
+            vice_app, "_patch_pywebview_qt_permissions"
+        ), mock.patch.object(vice_app, "_is_nvidia", return_value=False), mock.patch.object(
+            vice_app, "_start_webview_with_fallback"
+        ) as start, mock.patch.object(vice_app, "WindowTrayController") as controller:
+            for tray_ok in (True, False):
+                with self.subTest(tray_ok=tray_ok):
+                    win = webview.create_window.return_value
+                    win.reset_mock()
+                    controller.return_value.tray_available = tray_ok
+                    vice_app._run_webview("http://127.0.0.1:8765/", start_minimized=True)
+                    self.assertTrue(webview.create_window.call_args.kwargs["hidden"])
+
+                    ready = start.call_args.kwargs["func"]
+                    ready()
+                    controller.return_value.install_tray.assert_called()
+                    if tray_ok:
+                        win.hide.assert_called_once()
+                        win.show.assert_not_called()
+                    else:
+                        win.show.assert_called_once()
+                        win.hide.assert_not_called()
+
 
 class ShutdownPolicyTests(unittest.TestCase):
     def test_systemd_owned_daemon_stops_unit_then_ipc_and_waits(self) -> None:

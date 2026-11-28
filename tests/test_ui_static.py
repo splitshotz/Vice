@@ -242,6 +242,23 @@ class PlatformWorkaroundTests(unittest.TestCase):
         self.assertIn("playbackUrl(clip)", card)
         self.assertNotIn("video.src = clip.video_url", card)
 
+    def test_card_copy_button_copies_the_discord_file_and_shows_progress(self) -> None:
+        card = (UI_SRC / "components" / "ClipCard.tsx").read_text()
+        css = (UI_SRC / "styles" / "home.css").read_text()
+        actions = (UI_SRC / "state" / "clipActions.tsx").read_text()
+        self.assertIn("onCopyDiscord?: (clip: Clip) => void", card)
+        self.assertIn("actions.onCopyDiscord?.(clip)", card)
+        self.assertIn("actions.onCopyDiscord ? (", card)
+        self.assertIn("onCopyDiscord: copyDiscord", actions)
+        self.assertIn("onCopyLink?: (clip: Clip) => void", card)
+        self.assertIn("actions.onCopyLink?.(clip)", card)
+        self.assertIn("onCopyLink: copyLink", actions)
+        self.assertEqual(english_copy()["card"]["copyHighQualityLink"], "Copy high-quality link")
+        self.assertIn("clip.discord_status === 'preparing'", card)
+        self.assertIn("clip-discord-spinner", card)
+        self.assertIn(".clip-discord-spinner", css)
+        self.assertEqual(english_copy()["card"]["discordSizing"], "Sizing for Discord")
+
     def test_native_window_is_detected_before_pywebview_is_injected(self) -> None:
         # window.pywebview only exists after DOMContentLoaded, which is too
         # late to get the quit row right on the first paint.
@@ -313,6 +330,14 @@ class UICopyTests(unittest.TestCase):
         self.assertIn("trim the best moment", tutorial["reviewHelp"])
         self.assertIn("Vice keeps recording", tutorial["backgroundHelp"])
         self.assertIn("Discord Rich Presence is on", tutorial["backgroundHelp"])
+
+    def test_tutorial_clip_slider_saves_on_release(self) -> None:
+        tutorial = (UI_SRC / "components" / "Tutorial.tsx").read_text()
+        self.assertIn("const [clipDraft, setClipDraft] = useState(clipDuration)", tutorial)
+        self.assertIn("clipDraftRef.current = next", tutorial)
+        self.assertIn("if (next === clipDuration) return", tutorial)
+        self.assertIn("onPointerUp={commitClipDuration}", tutorial)
+        self.assertIn("value={clipDraft}", tutorial)
 
     def test_discord_copy_does_not_say_off_by_default(self) -> None:
         # DiscordConfig.enabled defaults to True.
@@ -401,6 +426,7 @@ class SettingsCoverageTests(unittest.TestCase):
             "clip_name_template",
             "image_directory",
             "cloudflare_tunnel",
+            "prepare_discord_copy",
             "check_on_start",
             "sound_volume",
             "hardware_video_decode",
@@ -409,6 +435,14 @@ class SettingsCoverageTests(unittest.TestCase):
             "custom_games",
         ):
             self.assertIn(key, self.draft, f"{key} is never written back")
+
+    def test_discord_auto_preparation_is_an_opt_in(self) -> None:
+        self.assertIn("prepareDiscordCopy", self.settings)
+        self.assertIn("settings.prepareDiscordCopyHelp", self.settings)
+        self.assertEqual(
+            english_copy()["settings"]["prepareDiscordCopyHelp"].split(":")[0],
+            "Not recommended",
+        )
 
     def test_every_custom_sound_is_offered(self) -> None:
         for key in (
@@ -430,6 +464,76 @@ class SettingsCoverageTests(unittest.TestCase):
         copy = english_copy()["settings"]
         self.assertEqual(copy["closeToTray"], "Close to tray")
         self.assertIn("recording continues", copy["closeToTrayHelp"])
+
+    def test_startup_settings_roundtrip_and_are_localized(self) -> None:
+        for key in ("launch_on_startup", "start_minimized"):
+            self.assertIn(key, self.draft)
+        self.assertIn("launchOnStartup: ui.launch_on_startup === true", self.draft)
+        self.assertIn("startMinimized: ui.start_minimized === true", self.draft)
+        self.assertIn("launch_on_startup: draft.launchOnStartup", self.draft)
+        self.assertIn("start_minimized: draft.startMinimized", self.draft)
+        self.assertIn("checked={draft.launchOnStartup}", self.settings)
+        self.assertIn("checked={draft.startMinimized}", self.settings)
+        copy = english_copy()["settings"]
+        self.assertIn("log in", copy["launchOnStartupHelp"])
+        self.assertIn("Opening Vice by hand", copy["startMinimizedHelp"])
+
+    def test_viewer_controls_move_off_the_centre_and_offer_speed(self) -> None:
+        viewer = (UI_SRC / "components" / "Viewer.tsx").read_text()
+        self.assertNotIn('className="viewer-play"', viewer)
+        self.assertIn('className="player-main viewer-play-bottom"', viewer)
+        self.assertIn('className="viewer-controls"', viewer)
+        self.assertLess(viewer.index('className="viewer-stage"'),
+                        viewer.index('className="viewer-controls"'))
+        self.assertIn("video.playbackRate = speed", viewer)
+        self.assertIn("video.defaultPlaybackRate = speed", viewer)
+        self.assertIn("t('viewer.playbackSpeed')", viewer)
+        self.assertEqual(english_copy()["viewer"]["playbackSpeed"], "Playback speed")
+
+    def test_viewer_time_readouts_have_no_fractional_seconds(self) -> None:
+        viewer = (UI_SRC / "components" / "Viewer.tsx").read_text()
+        self.assertNotIn("formatDuration(current, true)", viewer)
+        self.assertNotIn("formatDuration(h.time, true)", viewer)
+        self.assertNotIn("formatDuration(applied, true)", viewer)
+        self.assertIn("formatDuration(current)", viewer)
+
+    def test_viewer_volume_slider_shows_its_level(self) -> None:
+        viewer = (UI_SRC / "components" / "Viewer.tsx").read_text()
+        css = (UI_SRC / "styles" / "viewer.css").read_text()
+        self.assertIn('className="player-volume-range"', viewer)
+        self.assertIn("aria-valuetext={`${Math.round(shown * 100)}%`}", viewer)
+        self.assertIn('className="player-volume-value mono"', viewer)
+        self.assertIn(".player-volume-range::-webkit-slider-thumb", css)
+        self.assertIn(".player-volume-range::-moz-range-thumb", css)
+
+    def test_expanded_viewer_keeps_the_seek_bar_reachable(self) -> None:
+        css = (UI_SRC / "styles" / "viewer.css").read_text()
+        self.assertIn(".viewer[data-expanded] .viewer-timeline {", css)
+        self.assertIn("position: fixed", css.split(".viewer[data-expanded] .viewer-timeline {", 1)[1].split("}", 1)[0])
+        stage = css.split(".viewer-stage[data-expanded] {", 1)[1].split("}", 1)[0]
+        self.assertIn("calc(var(--viewer-control-height) + var(--spacing-6))", stage)
+
+    def test_viewer_has_one_transport_and_no_duplicate_controls(self) -> None:
+        viewer = (UI_SRC / "components" / "Viewer.tsx").read_text()
+        css = (UI_SRC / "styles" / "viewer.css").read_text()
+        self.assertEqual(viewer.count('className="player-main viewer-play-bottom"'), 1)
+        self.assertEqual(viewer.count("data-time-readout>"), 1)
+        for gone in ("className=\"player-bar\"", "function PlayerBar", "function Scrubber",
+                     "function StageControls", 'className="viewer-timebadge"',
+                     'className="viewer-transport"'):
+            self.assertNotIn(gone, viewer)
+        for gone in (".player-bar", ".player-track", ".viewer-timebadge", ".viewer-transport"):
+            self.assertNotIn(gone, css)
+
+    def test_highlights_scroll_without_shrinking_the_video(self) -> None:
+        css = (UI_SRC / "styles" / "viewer.css").read_text()
+        stage = css.split(".viewer-stage {", 1)[1].split("}", 1)[0]
+        self.assertIn("flex: none", stage)
+        block = css.split(".viewer-hl-list {", 1)[1].split("}", 1)[0]
+        self.assertIn("max-height:", block)
+        self.assertIn("overflow-y: auto", block)
+        self.assertIn("overscroll-behavior: contain", block)
+        self.assertIn("scrollbar-gutter: stable", block)
 
     def test_the_screenshot_key_can_be_set_and_cleared(self) -> None:
         self.assertIn("screenshotKey", self.draft)

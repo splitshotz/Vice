@@ -165,19 +165,28 @@ class WindowTrayController:
         self._quit_action = None
         self._activated = None
 
-    def _before_show(self) -> None:
-        """Install the Qt tray once ``window.native`` is publicly available."""
+    @property
+    def tray_available(self) -> bool:
+        return self._tray_available
+
+    def install_tray(self) -> bool:
+        """Install the Qt tray once ``window.native`` is publicly available.
+
+        Returns whether a usable tray icon was installed. Hidden startups call
+        this directly: pywebview does not fire ``before_show`` for a window
+        created hidden.
+        """
         try:
             from qtpy import QtCore
             from qtpy.QtGui import QIcon
             from qtpy.QtWidgets import QMainWindow, QMenu, QSystemTrayIcon
         except ImportError:
             self._log.debug("Qt tray integration unavailable on this webview backend")
-            return
+            return False
 
         native = self._win.native
         if native is self._native and self._tray_available:
-            return
+            return True
         if self._native is not None and native is not self._native:
             self._clear_tray()
         self._native = native
@@ -187,14 +196,14 @@ class WindowTrayController:
                 "Tray integration skipped for non-Qt native window %s",
                 type(native).__name__,
             )
-            return
+            return False
 
         if not QSystemTrayIcon.isSystemTrayAvailable():
             # Crucial for GNOME/other sessions without a tray host: do not
             # turn the X button into a hide operation with nowhere to restore
             # the window from. Existing upstream close behavior remains intact.
             self._log.info("No system tray host detected; tray behavior disabled")
-            return
+            return False
 
         controller = self
 
@@ -271,6 +280,10 @@ class WindowTrayController:
         self._activated = _activated
         self._tray_available = True
         self._log.info("Vice system tray icon enabled")
+        return True
+
+    def _before_show(self) -> None:
+        self.install_tray()
 
     def _load_icon(self, QIcon: Any) -> Any:
         for path in self._icon_paths:

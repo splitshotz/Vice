@@ -787,13 +787,23 @@ async def _make_preview_proxy(path: Path, vcodec: str) -> Optional[Path]:
 _DISCORD_TIMEOUT = 600
 
 
+def _discord_copy_cached(path: Path, max_mb: int = DISCORD_MAX_MB) -> bool:
+    """Whether a complete copy already exists for this exact file version."""
+    out = _discord_path(path, max_mb)
+    try:
+        return out.exists() and 0 < out.stat().st_size <= max_mb * 1024 * 1024
+    except OSError:
+        return False
+
+
 async def _make_discord_copy(path: Path, duration: float,
                             audio_streams: int = 1, vcodec: str = "",
                             max_mb: int = DISCORD_MAX_MB) -> Optional[Path]:
     """Return a copy of *path* small enough to drop into a Discord chat.
 
-    The source itself when it is already an H.264 MP4 that fits, a cached
-    H.264 transcode otherwise, and None when the transcode fails. Raises
+    Always a separate file in the clip's .discord folder: even a small H.264
+    MP4 gets a cheap byte copy, so a Discord action can never hand out the
+    original. None when the transcode fails. Raises
     DiscordTooLarge when no bitrate fits the clip under the cap. Same bitrate
     budget as the editor's "optimize for Discord" export, so the two produce
     comparable files.
@@ -803,6 +813,10 @@ async def _make_discord_copy(path: Path, duration: float,
     either in Discord (#289), so only H.264 is passed through.
     """
     max_bytes = max_mb * 1024 * 1024
+    out = _discord_path(path, max_mb)
+    if _discord_copy_cached(path, max_mb):
+        return out
+
     try:
         already_small = (path.suffix.lower() == ".mp4"
                          and vcodec == "h264"
@@ -810,11 +824,19 @@ async def _make_discord_copy(path: Path, duration: float,
     except OSError:
         return None
     if already_small:
-        return path
-
-    out = _discord_path(path, max_mb)
-    if out.exists() and 0 < out.stat().st_size <= max_bytes:
-        return out
+        # The bytes are already right for Discord; copying them keeps the
+        # original untouched and the two actions pointing at different files.
+        out.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out.with_suffix(".mp4.tmp")
+        try:
+            shutil.copyfile(path, tmp)
+            tmp.replace(out)
+            return out
+        except OSError as exc:
+            log.warning("Could not copy %s for Discord: %s", path.name, exc)
+            return None
+        finally:
+            tmp.unlink(missing_ok=True)
 
     video_kbps, audio_kbps = discord_bitrates(duration, audio_streams, max_mb)
 
@@ -1171,6 +1193,9 @@ class ShareServer:
         self._proxy_lock = asyncio.Lock()
         self._proxy_tasks: set[asyncio.Task] = set()
         self._proxy_stopping = False
+        # One Discord job per clip; status survives completion for the UI.
+        self._discord_jobs: dict[str, asyncio.Task] = {}
+        self._discord_state: dict[str, str] = {}
         # Slug to how many requests are waiting on its preview being built.
         self._previews_building: dict[str, int] = {}
 
@@ -1430,6 +1455,8 @@ class ShareServer:
             self._clip_games[slug] = game
         if self._clip_games.get(slug) != old_game:
             self._save_clip_games()
+        # Start Discord prep for every saved clip, including trims.
+        self.schedule_discord_copy(slug, path)
         self._issue_share_token(slug)
         if (game and self.cfg.output.auto_playlist_by_game
                 and self.playlists.record_auto(game, slug)):
@@ -1622,6 +1649,8 @@ class ShareServer:
             "created_at": created_at,
             "game":       self._clip_game(slug),
             "preview":    self._preview_state(slug, path),
+            # Lets copy buttons show preparation before the file exists.
+            "discord_status": self._discord_status(slug, path, meta),
             "views":      self._views.get(slug, 0),
             # Keys were kept beside this clip for the viewer's overlay.
             "keys":       keystore.sidecar_path(slug).exists(),
@@ -1940,22 +1969,69 @@ class ShareServer:
             return DISCORD_MAX_MB
         return size if size in DISCORD_SIZE_CHOICES else DISCORD_MAX_MB
 
-    async def _prepare_discord_copy(self, slug: str, path: Path) -> Optional[Path]:
-        """The clip's Discord-sized file, transcoding it once if needed.
+    def _forget_discord(self, slug: str) -> None:
+        """Drop a clip's Discord job and status after a delete or rewrite."""
+        task = self._discord_jobs.pop(slug, None)
+        if task and not task.done():
+            task.cancel()
+        self._discord_state.pop(slug, None)
 
-        Raises DiscordTooLarge when the clip cannot fit the cap at all.
+    def schedule_discord_copy(self, slug: str, path: Path, *, on_demand: bool = False) -> None:
+        """Start the one background job that prepares a clip's Discord file.
+
+        Automatic preparation is opt-in; an explicit copy request always starts
+        a job and joins any job already running for the same clip.
         """
+        if self._proxy_stopping or not path.exists():
+            return
+        if _discord_copy_cached(path, self._discord_max_mb()):
+            self._discord_state[slug] = "ready"
+            return
+        if not on_demand and not self.cfg.sharing.prepare_discord_copy:
+            return
+        existing = self._discord_jobs.get(slug)
+        if existing and not existing.done():
+            return
+
+        task = asyncio.create_task(self._build_discord_copy(slug, path))
+        self._discord_jobs[slug] = task
+        self._discord_state[slug] = "preparing"
+        if on_demand:
+            asyncio.create_task(self.broadcast({
+                "type": "discord_status", "slug": slug, "status": "preparing",
+            }))
+
+        def finished(done: asyncio.Task) -> None:
+            # A cancelled task on shutdown must not turn into a "failed" toast
+            # on the next launch; a stale job from an older file is ignored.
+            if self._discord_jobs.get(slug) is not done:
+                return
+            self._discord_jobs.pop(slug, None)
+            try:
+                result = done.result()
+                status = "ready" if result else "failed"
+            except asyncio.CancelledError:
+                self._discord_state.pop(slug, None)
+                return
+            except Exception:
+                log.debug("Discord preparation for %s failed", slug, exc_info=True)
+                status = "failed"
+            self._discord_state[slug] = status
+            asyncio.create_task(self.broadcast({
+                "type": "discord_status", "slug": slug, "status": status,
+            }))
+
+        task.add_done_callback(finished)
+
+    async def _build_discord_copy(self, slug: str, path: Path) -> Optional[Path]:
         if self._proxy_stopping:
-            raise web.HTTPServiceUnavailable()
+            return None
         task = asyncio.current_task()
         self._proxy_tasks.add(task)
         try:
-            # A drag that is already encoded must not queue behind someone
-            # else's encode: the whole library shares one encoder lock.
             max_mb = self._discord_max_mb()
-            cached = _discord_path(path, max_mb)
-            if cached.exists() and 0 < cached.stat().st_size <= max_mb * 1024 * 1024:
-                return cached
+            if _discord_copy_cached(path, max_mb):
+                return _discord_path(path, max_mb)
             async with self._proxy_lock:
                 meta = await self._get_meta(slug, path)
                 return await _make_discord_copy(
@@ -1967,6 +2043,26 @@ class ShareServer:
                 )
         finally:
             self._proxy_tasks.discard(task)
+
+    async def _prepare_discord_copy(self, slug: str, path: Path) -> Optional[Path]:
+        """Wait for the clip's one Discord job and return its finished file."""
+        if self._proxy_stopping:
+            raise web.HTTPServiceUnavailable()
+        self.schedule_discord_copy(slug, path, on_demand=True)
+        task = self._discord_jobs.get(slug)
+        if task is None:
+            # A cached copy was found by schedule_discord_copy.
+            return _discord_path(path, self._discord_max_mb())
+        # Shield: a WebSocket disconnect must not cancel the shared encode.
+        return await asyncio.shield(task)
+
+    def _discord_status(self, slug: str, path: Path, meta: dict) -> str:
+        status = self._discord_state.get(slug)
+        if status == "preparing" and self._discord_jobs.get(slug):
+            return status
+        if _discord_copy_cached(path, self._discord_max_mb()):
+            return "ready"
+        return status or "none"
 
     async def _audio_track(self, req: web.Request) -> web.Response:
         slug = req.match_info["slug"]
@@ -2052,6 +2148,7 @@ class ShareServer:
             return self._trim_running_response()
         path = self._clips.pop(slug, None)
         _purge_clip_discord(path)
+        self._forget_discord(slug)
         if path and path.exists():
             path.unlink()
         _purge_slug_thumbs(slug)
@@ -2206,6 +2303,8 @@ class ShareServer:
         _purge_slug_thumbs(slug)
         _purge_slug_proxies(slug)
         _purge_clip_discord(path)
+        self._forget_discord(slug)
+        self.schedule_discord_copy(slug, path)
         self._meta.pop(slug, None)
         asyncio.create_task(self._broadcast_clip(slug, path))
         return web.json_response({"ok": True, "slug": slug})
@@ -2275,6 +2374,8 @@ class ShareServer:
         _purge_slug_thumbs(slug, keep=cached)
         _purge_slug_proxies(slug, keep=cached)
         _purge_clip_discord(path)
+        self._forget_discord(slug)
+        self.schedule_discord_copy(new_slug, new_path)
         for old in cached:
             try:
                 old.replace(old.with_name(new_slug + old.name[len(old_stem):]))
@@ -3125,6 +3226,12 @@ class ShareServer:
         # Always persist validated settings, even when live apply fails.
         # This keeps restart-intended config changes from being lost.
         save_cfg(new_cfg)
+
+        # The window only reads UI settings at launch, but the autostart entry
+        # belongs to the user who saves the setting, not to a later process.
+        from .startup import sync as sync_startup
+        if not await asyncio.to_thread(sync_startup, new_cfg.ui.launch_on_startup):
+            log.info("Launch on startup was saved but is unsupported on this system")
 
         # Pointing Vice at a different pictures folder has to show that
         # folder's contents now, not after a restart.

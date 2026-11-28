@@ -9,14 +9,7 @@ import {clipNeedsProxy, playbackUrl} from '../lib/playback';
 import {t} from '../lib/i18n';
 import {InlineRename} from './InlineRename';
 
-/**
- * A video holds its decoded buffer for as long as a source is attached, so an
- * element that carries src from the moment the card is built gets a media
- * player whether or not it is ever hovered. The URL is parked until hover and
- * dropped again once the pointer has been gone a moment. Waiting rather than
- * releasing on the spot means sweeping across the grid, or coming straight
- * back to the card you just left, does not pay to attach twice.
- */
+/** Attach previews on hover; keep them briefly after leave to avoid re-decoding. */
 const PREVIEW_RELEASE_MS = 4000;
 
 export interface ClipActions {
@@ -25,10 +18,14 @@ export interface ClipActions {
   onDelete?: (clip: Clip) => void;
   onReveal?: (clip: Clip) => void;
   onCopyFile?: (clip: Clip) => void;
+  /** Copies the Discord-sized file, not a link. */
+  onCopyDiscord?: (clip: Clip) => void;
+  /** Copies the original-quality share link in one click. */
+  onCopyLink?: (clip: Clip) => void;
   onShare?: (clip: Clip) => void;
-  /** Right-click on Share: the share sheet with every way out. */
+  /** Right-click on the Discord button: the share sheet with every way out. */
   onShareMenu?: (clip: Clip) => void;
-  /** Tooltip for the Share button, which depends on what it copies. */
+  /** Tooltip for the fallback Share button. */
   shareLabel?: string;
   onRename?: (clip: Clip, name: string) => Promise<void>;
   onContextMenu?: (clip: Clip, at: {x: number; y: number}) => void;
@@ -154,6 +151,12 @@ export function ClipCard({
         ) : null}
 
         <span className="clip-badges">
+          {clip.discord_status === 'preparing' ? (
+            <span className="clip-badge clip-badge-discord" role="status" title={t('card.discordPreparing')}>
+              <span className="clip-discord-spinner" aria-hidden="true" />
+              {t('card.discordSizing')}
+            </span>
+          ) : null}
           {broken ? (
             <span className="clip-badge clip-badge-broken" title={clip.unreadable_reason}>
               {t('card.unreadable')}
@@ -217,11 +220,29 @@ export function ClipCard({
                 <ClipboardGlyph />
               </IconButton>
             ) : null}
-            {actions.onShare ? (
+            {actions.onCopyDiscord ? (
+              <IconButton
+                label={
+                  clip.discord_status === 'preparing'
+                    ? t('card.discordPreparing')
+                    : t('card.copyForDiscord')
+                }
+                onClick={() => actions.onCopyDiscord?.(clip)}
+                onContextMenu={actions.onShareMenu ? () => actions.onShareMenu?.(clip) : undefined}>
+                <DiscordGlyph />
+              </IconButton>
+            ) : actions.onShare ? (
               <IconButton
                 label={actions.shareLabel ?? t('card.share')}
                 onClick={() => actions.onShare?.(clip)}
                 onContextMenu={actions.onShareMenu ? () => actions.onShareMenu?.(clip) : undefined}>
+                <LinkGlyph />
+              </IconButton>
+            ) : null}
+            {actions.onCopyLink ? (
+              <IconButton
+                label={t('card.copyHighQualityLink')}
+                onClick={() => actions.onCopyLink?.(clip)}>
                 <LinkGlyph />
               </IconButton>
             ) : null}
@@ -273,7 +294,7 @@ function PreviewStatus({clip}: {clip: Clip}) {
 }
 
 const hasActions = (a: ClipActions) =>
-  Boolean(a.onTrim || a.onCopyFile || a.onShare || a.onReveal || a.onDelete);
+  Boolean(a.onTrim || a.onCopyFile || a.onCopyDiscord || a.onCopyLink || a.onShare || a.onReveal || a.onDelete);
 
 function IconButton({
   label,
@@ -346,6 +367,12 @@ const LinkGlyph = () => (
   <svg {...g}>
     <path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1" />
     <path d="M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" />
+  </svg>
+);
+const DiscordGlyph = () => (
+  <svg {...g}>
+    <path d="M5 4h9l5 5v11H5z" />
+    <path d="M14 4v5h5M8 13h8M8 17h6" />
   </svg>
 );
 const FolderGlyph = () => (
