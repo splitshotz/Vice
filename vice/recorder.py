@@ -39,6 +39,7 @@ from . import active_window
 from .config import Config
 from .media import get_duration as _get_duration
 from .media import probe_media_detailed
+from .monitor_names import lookup_name, monitor_names
 from .runtime import host_argv, in_vice_flatpak, recover_wayland_display, resolve_path
 
 log = logging.getLogger("vice.recorder")
@@ -840,6 +841,26 @@ def _display_options(backend: str) -> list[dict]:
     return []
 
 
+def _named_display_label(name: str, display: dict) -> str:
+    ident = str(display.get("id", ""))
+    label = str(display.get("label", ""))
+    detail = label[len(ident) :].strip() if ident and label.startswith(ident) else ""
+    if detail.startswith("(") and detail.endswith(")"):
+        detail = detail[1:-1].strip()
+    # Keep the connector id for advanced setup; lead with the monitor's name.
+    return f"{name} ({ident}, {detail})" if detail else f"{name} ({ident})"
+
+
+def _add_monitor_names(displays: list[dict]) -> None:
+    names = monitor_names()
+    if not names:
+        return
+    for display in displays:
+        name = lookup_name(names, str(display.get("id", "")))
+        if name:
+            display["label"] = _named_display_label(name, display)
+
+
 def resolve_display_backend(preferred: str = "auto") -> str:
     if preferred == "gsr" or (preferred == "auto" and gsr_source() is not None):
         return "gsr"
@@ -857,6 +878,7 @@ def list_display_options(preferred: str = "auto") -> dict:
         displays, warning = _wf_list_outputs()
     else:
         displays = _display_options(backend)
+    _add_monitor_names(displays)
     if preferred in {"gsr", "wf-recorder", "ffmpeg"} and not displays:
         warning = warning or f"Could not list displays for {backend}."
     return {"backend": backend, "displays": displays, "warning": warning}
