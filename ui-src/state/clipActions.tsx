@@ -99,6 +99,25 @@ export function useClipActions(): {actions: ClipActions; overlays: ReactNode} {
     [discordFile, notify, state.clips],
   );
 
+  const copyDiscord = useCallback(
+    (clip: Clip) => {
+      const currentClip = state.clips.find(candidate => candidate.slug === clip.slug) ?? clip;
+      if (currentClip.discord_status === 'preparing') {
+        notify({
+          kind: 'info',
+          title: t('card.discordPreparing'),
+          tone: 'neutral',
+          holdMs: 4000,
+        });
+      }
+      void api
+        .copyClipFile(currentClip.slug, {discord: true})
+        .then(() => say(t('card.discordCopied'), t('card.discordCopiedDetail')))
+        .catch(fail(t('card.errDiscordCopy')));
+    },
+    [fail, notify, say, state.clips],
+  );
+
   const reveal = useCallback(
     (clip: Clip) => void api.revealClip(clip.slug).catch(fail(t('viewer.errReveal'))),
     [fail],
@@ -129,6 +148,8 @@ export function useClipActions(): {actions: ClipActions; overlays: ReactNode} {
       onShareMenu: clip => openShare(clip.slug),
       shareLabel: shareButtonLabel(discordFile),
       onCopyFile: copyFile,
+      onCopyDiscord: copyDiscord,
+      onCopyLink: copyLink,
       onReveal: reveal,
       onDelete: setConfirmDelete,
       onRename: rename,
@@ -136,7 +157,7 @@ export function useClipActions(): {actions: ClipActions; overlays: ReactNode} {
       renamingSlug: renaming,
       onRenameDone: () => setRenaming(null),
     }),
-    [openViewer, openTrim, openShare, share, discordFile, copyFile, reveal, rename, renaming],
+    [openViewer, openTrim, openShare, share, discordFile, copyFile, copyDiscord, copyLink, reveal, rename, renaming],
   );
 
   const menuClip = menu?.clip;
@@ -159,7 +180,22 @@ export function useClipActions(): {actions: ClipActions; overlays: ReactNode} {
               disabled: !menuClip.share_url,
               onSelect: () => copyLink(menuClip),
             },
-            {id: 'copy-file', label: t('card.copyVideoShort'), onSelect: () => copyFile(menuClip)},
+            {
+              id: 'copy-original',
+              label: t('card.copyOriginalShort'),
+              onSelect: () => copyFile(menuClip),
+            },
+            {
+              id: 'copy-discord',
+              label: t(
+                menuClip.discord_status === 'preparing'
+                  ? 'card.discordPreparing'
+                  : menuClip.discord_status === 'failed'
+                    ? 'card.discordUnavailable'
+                    : 'card.copyForDiscord',
+              ),
+              onSelect: () => copyDiscord(menuClip),
+            },
             {id: 'reveal', label: t('card.reveal'), onSelect: () => reveal(menuClip)},
             ...(playlists.length ? [{id: 'sep-playlists', separator: true} as const] : []),
             ...playlistItems(menuClip),

@@ -29,6 +29,8 @@ export interface Draft {
   windowCapture: boolean;
   hardwareDecode: boolean;
   closeToTray: boolean;
+  launchOnStartup: boolean;
+  startMinimized: boolean;
 
   captureAudio: boolean;
   captureMic: boolean;
@@ -72,6 +74,7 @@ export interface Draft {
   port: number;
   cloudflareTunnel: boolean;
   shareDiscordFile: boolean;
+  prepareDiscordCopy: boolean;
   discordMaxMb: string;
 
   discordEnabled: boolean;
@@ -146,6 +149,8 @@ export function draftFromConfig(config: Config): Draft {
     windowCapture: Boolean(r.window_capture),
     hardwareDecode: Boolean(ui.hardware_video_decode),
     closeToTray: ui.close_to_tray === true,
+    launchOnStartup: ui.launch_on_startup === true,
+    startMinimized: ui.start_minimized === true,
 
     captureAudio: r.capture_audio !== false,
     captureMic: Boolean(r.capture_microphone),
@@ -200,6 +205,7 @@ export function draftFromConfig(config: Config): Draft {
     port: num(s.port, 8765),
     cloudflareTunnel: s.cloudflare_tunnel !== false,
     shareDiscordFile: Boolean(s.share_discord_file),
+    prepareDiscordCopy: Boolean(s.prepare_discord_copy),
     discordMaxMb: String(num(s.discord_max_mb, 20)),
 
     discordEnabled: Boolean(d.enabled),
@@ -293,6 +299,7 @@ export function patchFromDraft(draft: Draft): Record<string, Record<string, unkn
       port: Number(draft.port),
       cloudflare_tunnel: draft.cloudflareTunnel,
       share_discord_file: draft.shareDiscordFile,
+      prepare_discord_copy: draft.prepareDiscordCopy,
       discord_max_mb: Number(draft.discordMaxMb),
     },
     // keys_x and keys_y are left out: they belong to the drag, and the
@@ -316,6 +323,8 @@ export function patchFromDraft(draft: Draft): Record<string, Record<string, unkn
     ui: {
       hardware_video_decode: draft.hardwareDecode,
       close_to_tray: draft.closeToTray,
+      launch_on_startup: draft.launchOnStartup,
+      start_minimized: draft.startMinimized,
     },
     discord: {
       enabled: draft.discordEnabled,
