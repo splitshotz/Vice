@@ -9,6 +9,58 @@ from unittest import mock
 from vice import active_window as aw
 
 
+class HyprlandWindowScanTests(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(aw, "_ADAPTER", aw._get_active_window_hyprland)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_native_and_xwayland_clients_across_workspaces(self):
+        clients = [
+            {"address": "0xaa", "pid": 101, "class": "native", "xwayland": False,
+             "workspace": {"id": 1}, "title": "private"},
+            {"address": "0xbb", "pid": 202, "class": "", "initialClass": "steam_app_70",
+             "workspace": {"id": 2}, "xwayland": True, "visible": False},
+            {"mapped": False},
+        ]
+        with mock.patch.object(aw, "_run_scan_command", side_effect=[
+            json.dumps(clients), '{"address":"0xaa"}',
+        ]) as run, mock.patch.object(aw, "_read_proc_comm", side_effect=["native", "hl.exe"]):
+            scan = aw.scan_game_windows()
+        self.assertEqual(scan, aw.WindowScan([
+            {"window_id": "0xaa", "pid": 101, "class": "native", "process": "native"},
+            {"window_id": "0xbb", "pid": 202, "class": "steam_app_70", "process": "hl.exe"},
+        ], "0xaa"))
+        self.assertEqual(run.call_args_list, [
+            mock.call(["hyprctl", "clients", "-j"]),
+            mock.call(["hyprctl", "activewindow", "-j"]),
+        ])
+
+    def test_empty_scan_is_distinct_from_failed_scan(self):
+        for raw in (None, "", "bad JSON", "{}", "[42]", '[{"address":"0xaa","pid":true}]'):
+            with self.subTest(raw=raw), mock.patch.object(aw, "_run_scan_command", return_value=raw):
+                self.assertIsNone(aw.scan_game_windows())
+        with mock.patch.object(aw, "_run_scan_command", return_value="[]") as run:
+            self.assertEqual(aw.scan_game_windows(), aw.WindowScan([], None))
+            run.assert_called_once()
+
+    def test_unavailable_focus_preserves_background_candidates(self):
+        client = {"address": "0xaa", "pid": 0, "class": "game", "focusHistoryID": 0}
+        for focus in (None, "{}", "bad JSON"):
+            with self.subTest(focus=focus), mock.patch.object(
+                aw, "_run_scan_command", side_effect=[json.dumps([client]), focus],
+            ):
+                scan = aw.scan_game_windows()
+                self.assertEqual(len(scan.windows), 1)
+                self.assertIsNone(scan.focused_window_id)
+
+    def test_capability_uses_host_hyprctl(self):
+        for available in (False, True):
+            with mock.patch.object(aw, "host_which", return_value=available) as which:
+                self.assertEqual(aw.auto_start_scan_supported(), available)
+                which.assert_called_once_with("hyprctl")
+
+
 class KdeWindowScanTests(unittest.TestCase):
     def setUp(self):
         self.adapter_patch = mock.patch.object(aw, "_ADAPTER", aw._get_active_window_kde)

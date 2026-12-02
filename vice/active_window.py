@@ -165,6 +165,49 @@ def _get_active_window_hyprland() -> Optional[ActiveWindow]:
     return {"process": proc, "class": cls, "pid": pid}
 
 
+def _scan_hyprland_game_windows() -> WindowScan | None:
+    """List clients across workspaces, including native and XWayland games."""
+    raw = _run_scan_command(["hyprctl", "clients", "-j"])
+    try:
+        clients = json.loads(raw or "")
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(clients, list):
+        return None
+
+    windows = []
+    for client in clients:
+        if not isinstance(client, dict):
+            return None
+        if client.get("mapped") is False:
+            continue
+        address = client.get("address")
+        pid = client.get("pid")
+        cls = client.get("class") or client.get("initialClass") or ""
+        if (not isinstance(address, str) or not address or type(pid) is not int
+                or not isinstance(cls, str)):
+            return None
+        windows.append({
+            "window_id": address,
+            "class": cls,
+            "pid": max(0, pid),
+            "process": _process_comm_for_pid(pid),
+        })
+
+    # Focus breaks ties between games. The first entry in focus history may
+    # still belong to another workspace when the active workspace is empty.
+    focused_id = None
+    if windows:
+        raw = _run_scan_command(["hyprctl", "activewindow", "-j"])
+        try:
+            active = json.loads(raw or "{}")
+        except json.JSONDecodeError:
+            active = {}
+        if isinstance(active, dict) and isinstance(active.get("address"), str):
+            focused_id = active["address"]
+    return WindowScan(windows, focused_id)
+
+
 # ─── Sway ───────────────────────────────────────────────────────────────────
 
 def _walk_sway_tree(node: dict) -> Optional[dict]:
@@ -635,6 +678,8 @@ def _uses_kde_game_scan(adapter: Optional[Callable[[], Optional[ActiveWindow]]])
 def auto_start_scan_supported() -> bool:
     """Whether this session has a background window enumeration adapter."""
     adapter = _game_scan_adapter()
+    if adapter is _get_active_window_hyprland:
+        return host_which("hyprctl")
     if _uses_kde_game_scan(adapter):
         return _kde_scan_supported()
     if adapter is _get_active_window_x11:
@@ -649,6 +694,8 @@ def scan_game_windows() -> WindowScan | None:
     an empty `windows` list. Captions are intentionally omitted.
     """
     adapter = _game_scan_adapter()
+    if adapter is _get_active_window_hyprland:
+        return _scan_hyprland_game_windows()
     if _uses_kde_game_scan(adapter):
         return _scan_kde_game_windows() if _kde_scan_supported() else None
     if adapter is _get_active_window_x11:
