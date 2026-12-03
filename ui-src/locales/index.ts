@@ -15,10 +15,12 @@ import en from "./en.json";
 import fr from "./fr.json";
 import de_DE from "./de-DE.json";
 import pt_BR from "./pt-BR.json";
+import pl_PL from "./pl-PL.json";
 import id from "./id.json";
 
 export const LOCALES = {
   en,
+  'pl-PL': pl_PL,
   "de-DE": de_DE,
   fr,
   id,
@@ -33,4 +35,5 @@ export const LOCALE_LABELS: Record<LocaleName, string> = {
   id: "Bahasa Indonesia",
   "pt-BR": "Português Brasileiro",
   "de-DE": "Deutsch",
+  "pl-PL": "Polski",
 };
