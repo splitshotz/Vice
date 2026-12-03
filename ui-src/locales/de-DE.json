@@ -324,6 +324,10 @@
     "expand": "Fenster ausfüllen",
     "shrink": "Zurück zur normalen Größe",
     "expandHint": "Fenster ausfüllen (F oder Doppelklick)",
+    "larger": "Größerer Player",
+    "largerHint": "Player vergrößern",
+    "smaller": "Kleinerer Player",
+    "smallerHint": "Player auf Normalgröße zurücksetzen",
     "shrinkHint": "Zurück zur normalen Größe (F oder Esc)"
   },
   "trim": {

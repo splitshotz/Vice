@@ -14,6 +14,13 @@
   gap: 10px;
 }
 
+/* Larger viewer (#318). The stage is 16:9 from its width, so the width is
+   capped by the height the window can give it, or the stage would run past the
+   bottom and be clipped. 250px is the header, the bar and the scrim's padding. */
+.viewer-stack[data-wide] {
+  width: min(1600px, 100%, max(880px, calc((100vh - 250px) * 16 / 9 + 2 * var(--spacing-4))));
+}
+
 .viewer {
   width: 100%;
   min-height: 0;

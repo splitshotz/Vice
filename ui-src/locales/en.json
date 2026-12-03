@@ -356,6 +356,10 @@
     "expand": "Fill the window",
     "shrink": "Back to normal size",
     "expandHint": "Fill the window (F, or double-click)",
+    "larger": "Larger player",
+    "largerHint": "Make the player larger",
+    "smaller": "Smaller player",
+    "smallerHint": "Return the player to its normal size",
     "shrinkHint": "Back to normal size (F, or Esc)",
     "game": "Game"
   },

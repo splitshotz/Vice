@@ -299,6 +299,10 @@
     "expand": "Preencher a janela",
     "shrink": "Voltar ao tamanho normal",
     "expandHint": "Preencher a janela (F, ou duplo-clique)",
+    "larger": "Player maior",
+    "largerHint": "Aumentar o player",
+    "smaller": "Player menor",
+    "smallerHint": "Voltar o player ao tamanho normal",
     "shrinkHint": "Voltar ao tamanho normal (F, ou Esc)"
   },
   "trim": {
