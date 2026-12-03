@@ -331,6 +331,10 @@
     "expand": "Penuhi jendela",
     "shrink": "Kembali ke ukuran normal",
     "expandHint": "Penuhi jendela (F, atau klik dua kali)",
+    "larger": "Pemutar lebih besar",
+    "largerHint": "Perbesar pemutar",
+    "smaller": "Pemutar lebih kecil",
+    "smallerHint": "Kembalikan pemutar ke ukuran normal",
     "shrinkHint": "Kembali ke ukuran normal (F, atau Esc)"
   },
   "trim": {

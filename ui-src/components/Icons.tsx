@@ -172,3 +172,22 @@ export const IconExpand = ({collapse, size = 15}: IconProps & {collapse?: boolea
     />
   </svg>
 );
+
+/* A frame that fills its own space, or pulls back from it. Different from
+   IconExpand on purpose: that one goes to the whole window, this one only
+   resizes the viewer and keeps its buttons. */
+export const IconWide = ({narrow, size = 15}: IconProps & {narrow?: boolean}) => (
+  <svg {...base(size)} aria-hidden="true">
+    {narrow ? (
+      <>
+        <rect x="7" y="8" width="10" height="8" rx="1.5" />
+        <path d="M3 5v14M21 5v14" />
+      </>
+    ) : (
+      <>
+        <rect x="3" y="6" width="18" height="12" rx="1.5" />
+        <path d="M8 12h8M8 12l2-2M8 12l2 2M16 12l-2-2M16 12l-2 2" />
+      </>
+    )}
+  </svg>
+);

@@ -14,7 +14,7 @@ import {
   videoFailureMessage,
 } from '../lib/playback';
 import {clipTitle, imageTitle, type Clip, type Highlight} from '../lib/types';
-import {IconClose, IconExpand} from './Icons';
+import {IconClose, IconExpand, IconWide} from './Icons';
 import {ContextMenu} from './ContextMenu';
 import {usePlaylistToggleItems} from '../state/playlistItems';
 import {GameTagModal} from './GameTagModal';
@@ -91,6 +91,17 @@ function storedKeysShown(): boolean {
   }
 }
 
+const WIDE_KEY = 'vice-viewer-wide';
+
+/** Whether the viewer opens at its larger size. Off until turned on. */
+function storedWide(): boolean {
+  try {
+    return localStorage.getItem(WIDE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 function remember(key: string, value: string): void {
   try {
     localStorage.setItem(key, value);
@@ -144,6 +155,7 @@ export function Viewer(props: ViewerProps) {
   const [volume, setVolume] = useState(storedVolume);
   const [muted, setMuted] = useState(storedMuted);
   const [expanded, setExpanded] = useState(false);
+  const [wide, setWide] = useState(storedWide);
   const [idle, setIdle] = useState(false);
   const [grabbing, setGrabbing] = useState(false);
   const failed = useVideoFailure(videoRef, mounted);
@@ -303,6 +315,13 @@ export function Viewer(props: ViewerProps) {
       {duration: 280, easing: 'cubic-bezier(0.2, 0, 0, 1)'},
     );
   }, [expanded]);
+
+  const toggleWide = useCallback(() => {
+    setWide(prev => {
+      remember(WIDE_KEY, prev ? '0' : '1');
+      return !prev;
+    });
+  }, []);
 
   const applyVolume = useCallback((next: number) => {
     // Rounded before it is stored: a pointer position divided by a track width
@@ -522,7 +541,7 @@ export function Viewer(props: ViewerProps) {
       className="scrim viewer-scrim"
       data-closing={closing || undefined}
       onMouseDown={e => e.target === e.currentTarget && onClose()}>
-      <div className="viewer-stack">
+      <div className="viewer-stack" data-wide={wide || undefined}>
         <div
           className="modal viewer"
           data-closing={closing || undefined}
@@ -580,6 +599,15 @@ export function Viewer(props: ViewerProps) {
               title={t('viewer.saveFrameHint')}
               aria-label={t('viewer.saveFrame')}>
               <CameraGlyph />
+            </button>
+            <button
+              type="button"
+              className="viewer-nav"
+              onClick={toggleWide}
+              aria-pressed={wide}
+              title={wide ? t('viewer.smallerHint') : t('viewer.largerHint')}
+              aria-label={wide ? t('viewer.smaller') : t('viewer.larger')}>
+              <IconWide narrow={wide} />
             </button>
             <button
               type="button"
