@@ -46,7 +46,7 @@ from . import keys as keystore
 from .editor import (DISCORD_MAX_BYTES, DISCORD_MAX_MB, DiscordTooLarge, EditorProjectStore,
                      ExportBusy, ExportManager, KeyBurn, Source, build_export_cmd,
                      canvas_for,
-                     default_export_name, discord_bitrates, project_extent,
+                     default_export_name, discord_bitrates, program_key_intervals, project_extent,
                      sanitize_export_name, text_file_contents,
                      validate_project)
 from .media import communicate_with_timeout, probe_media, probe_media_detailed
@@ -2905,6 +2905,17 @@ class ShareServer:
             shutil.rmtree(work, ignore_errors=True)
             return web.json_response({"ok": False, "error": str(exc)}, status=400)
         add_to_library = bool(body.get("add_to_library"))
+        # An export that leaves the keys out of the picture keeps them beside
+        # it instead, so the new clip can show them or burn them in later.
+        # One that burns them in keeps nothing: they would show twice.
+        kept_keys: list = []
+        kept_set = keystore.DEFAULT_KEY_SET
+        if key_burn is None:
+            by_clip = {cid: k for cid in sources if (k := keystore.load_sidecar(cid))}
+            kept_keys = program_key_intervals(project, by_clip)
+            for cid in by_clip:
+                if keystore.load_sidecar_set(cid) != keystore.DEFAULT_KEY_SET:
+                    kept_set = keystore.load_sidecar_set(cid)
 
         async def on_done(path: Path) -> Optional[dict]:
             target = path
@@ -2917,6 +2928,8 @@ class ShareServer:
                 target = copy
             elif location != "library":
                 return None
+            if kept_keys:
+                keystore.save_sidecar(target.stem, kept_keys, kept_set)
             self.add_clip(target)
             meta = await self._get_meta(target.stem, target)
             return self._clip_json(target.stem, target, meta)

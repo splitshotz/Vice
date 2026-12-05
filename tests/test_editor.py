@@ -488,3 +488,24 @@ class KeyPanelPlacementTests(unittest.TestCase):
         self.assertEqual(_panel_xy("bottom-center", 1920, 1080, 400, 200), (760, 848))
         # A dragged spot means nothing in another frame: the default corner.
         self.assertEqual(_panel_xy("custom", 1920, 1080, 400, 200), (32, 848))
+
+
+class ProgramKeyIntervalsTests(unittest.TestCase):
+    def test_keys_follow_the_used_part_of_each_clip(self) -> None:
+        from vice.editor import program_key_intervals
+        project = {
+            "tracks": [{"id": "T1", "type": "text"}, {"id": "V2", "type": "video"},
+                       {"id": "V1", "type": "video"}, {"id": "A1", "type": "audio"}],
+            "items": [
+                {"id": "a", "kind": "clip", "trackId": "V1", "clipId": "A", "start": 0, "dur": 10, "offset": 20},
+                {"id": "b", "kind": "clip", "trackId": "V1", "clipId": "B", "start": 10, "dur": 5, "offset": 0},
+                {"id": "c", "kind": "clip", "trackId": "V2", "clipId": "A", "start": 0, "dur": 5, "offset": 0},
+            ],
+        }
+        keys = {"A": [[5.0, 6.0, "W"], [21.0, 22.5, "SHIFT"], [29.5, 31.0, "D"]],
+                "B": [[1.0, 2.0, "SPACE"], [7.0, 8.0, "A"]]}
+        self.assertEqual(program_key_intervals(project, keys), [
+            [1.0, 2.5, "SHIFT"],      # A from 20 s: 21-22.5 lands at 1-2.5
+            [9.5, 10.0, "D"],         # cut at the end of A's part
+            [11.0, 12.0, "SPACE"],    # B starts at 10 s
+        ])
