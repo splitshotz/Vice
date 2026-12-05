@@ -3510,3 +3510,16 @@ class XdgOpenTests(unittest.IsolatedAsyncioTestCase):
                 self.assertLogs("vice.share", level="WARNING") as logs:
             await _share._xdg_open(Path(self.tmp.name))
         self.assertIn("exited 4", "\n".join(logs.output))
+
+
+class KeyPanelForViewerTests(unittest.TestCase):
+    def test_png_size_reads_the_header(self) -> None:
+        import struct, zlib
+        from vice.share import _png_size
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.png"
+            ihdr = struct.pack(">IIBBBBB", 37, 19, 8, 6, 0, 0, 0)
+            chunk = b"IHDR" + ihdr
+            path.write_bytes(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + chunk
+                             + struct.pack(">I", zlib.crc32(chunk)))
+            self.assertEqual(_png_size(path), (37, 19))
