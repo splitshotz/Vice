@@ -1023,3 +1023,17 @@ select option {
   border-left: 8px solid currentColor;
 }
 
+
+/* Key presets: the picker and its buttons, then the editor of your own. */
+.key-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.key-presets-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

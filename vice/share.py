@@ -2869,7 +2869,9 @@ class ShareServer:
         if body.get("keys"):
             key_burn = await asyncio.to_thread(
                 _key_burn_for, project, sources, work / "keys", accent,
-                self.cfg.overlay.keys_hidden, self.cfg.overlay.keys_layout)
+                (self.cfg.overlay.keys_hidden
+                 if self.cfg.overlay.keys_preset in keystore.BUILTIN_PRESETS else []),
+                self.cfg.overlay.keys_layout)
         try:
             cmd = build_export_cmd(project, sources, tmp,
                                    accent=accent,

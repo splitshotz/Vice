@@ -515,34 +515,73 @@ class HiddenKeysTests(unittest.TestCase):
 
 
 
-class KeySetTests(_KeysDir):
-    """The full panel and the mouse row (#258): options, off by default."""
+class KeyPresetTests(_KeysDir):
+    """Key presets (#258): built-in ones and the user's own. The default is
+    the panel Vice always had."""
 
     def test_defaults_are_the_panel_vice_always_had(self):
         from vice.config import Config
         ov = Config().overlay
-        self.assertEqual((ov.keys_set, ov.keys_mouse, ov.keys_game_only), ("compact", False, False))
-        self.assertEqual(keys.panel_name(ov.keys_set, ov.keys_mouse), "compact")
+        self.assertEqual((ov.keys_preset, ov.key_presets, ov.keys_mouse, ov.keys_game_only),
+                         ("standard", [], False, False))
+        self.assertEqual(keys.preset_panel(ov.keys_preset, ov.key_presets, ov.keys_mouse), "compact")
         self.assertEqual(keys.layout_rows("qwerty", "compact"), keys.LAYOUT)
 
-    def test_the_compact_ring_still_ignores_keys_only_the_full_panel_has(self):
+    def test_the_standard_ring_still_ignores_every_other_key(self):
         ring = keys.KeyRing(60)
-        for name in ("KEY_G", "KEY_Z", "KEY_LEFTALT", "BTN_LEFT"):
+        for name in ("KEY_G", "KEY_Z", "KEY_LEFTALT", "KEY_I", "KEY_F1", "BTN_LEFT"):
             self.assertIsNone(ring.record(name, True, at=1.0))
         self.assertEqual(ring.intervals(0, 10), [])
 
-    def test_the_full_panel_reads_its_keys_and_the_mouse_only_when_asked(self):
-        ring = keys.KeyRing(60, "full")
-        self.assertEqual(ring.record("KEY_G", True, at=1.0), ("G", True))
-        self.assertEqual(ring.record("KEY_RIGHTALT", True, at=1.0), ("ALT", True))
-        self.assertIsNone(ring.record("BTN_LEFT", True, at=1.0))
-        ring.use_key_set(keys.panel_name("full", True))
-        self.assertEqual(ring.record("BTN_LEFT", True, at=2.0), ("MOUSE_LEFT", True))
-        self.assertEqual(ring.record("BTN_SIDE", True, at=2.0), ("MOUSE_BACK", True))
-        # Chat letters off every panel are still never kept.
-        self.assertIsNone(ring.record("KEY_P", True, at=2.0))
+    def test_built_in_presets(self):
+        self.assertEqual(keys.preset_panel("extended"), "full")
+        self.assertEqual(keys.preset_panel("keyboard", [], True), "keyboard+mouse")
+        self.assertEqual(keys.preset_panel("nonsense"), "compact")
+        self.assertIn("I", keys.key_set_keys("keyboard"))
+        self.assertIn("F12", keys.key_set_keys("keyboard"))
 
-    def test_switching_back_to_compact_forgets_the_extra_keys(self):
+    def test_an_own_preset_built_on_extended_reads_its_added_key(self):
+        own = [{"name": "Mine", "base": "full", "keys": sorted(keys.key_set_keys("full")) + ["KEY_I"]}]
+        panel = keys.preset_panel("Mine", keys.normalize_presets(own), True)
+        ring = keys.KeyRing(60, panel)
+        self.assertEqual(ring.record("KEY_I", True, at=1.0), ("I", True))
+        self.assertEqual(ring.record("KEY_G", True, at=1.0), ("G", True))
+        self.assertEqual(ring.record("BTN_LEFT", True, at=1.0), ("MOUSE_LEFT", True))
+        self.assertIsNone(ring.record("KEY_P", True, at=1.0))
+        # The extended keys keep their places; I gets a row of its own.
+        rows = keys.layout_rows("qwerty", panel)
+        self.assertEqual(rows[:5], keys.LAYOUT_FULL)
+        self.assertEqual(rows[5], [("I", "I", 1)])
+
+    def test_keys_left_out_of_a_layout_leave_gaps(self):
+        panel = keys.panel_name("compact", ["W", "A", "S", "D", "SPACE"])
+        rows = keys.layout_rows("qwerty", panel)
+        self.assertEqual([k for row in rows for k, _l, _s in row if k], ["W", "A", "S", "D", "SPACE"])
+        # The number row had nothing left and goes; the rest keep their widths.
+        self.assertEqual(len(rows), 3)
+        self.assertEqual([s for _k, _l, s in rows[0]], [s for _k, _l, s in keys.LAYOUT[1]])
+
+    def test_a_preset_from_scratch_puts_its_keys_in_rows(self):
+        panel = keys.panel_name("none", [f"KEY_F{n}" for n in range(1, 10)])
+        rows = keys.layout_rows("qwerty", panel)
+        self.assertEqual([len(r) for r in rows], [7, 2])
+        self.assertEqual(rows[0][0], ("F1", "F1", 1))
+
+    def test_presets_are_normalized(self):
+        raw = [
+            {"name": " Mine ", "base": "full", "keys": ["KEY_I", "i", "KEY_LEFTSHIFT", "bad key", "BTN_LEFT"]},
+            {"name": "mine", "keys": ["KEY_X"]},          # same name, dropped
+            {"name": "Standard", "keys": ["KEY_X"]},      # a built-in's name, dropped
+            {"name": "", "keys": []},
+            "nonsense",
+            {"name": "Odd", "base": "huge"},
+        ]
+        self.assertEqual(keys.normalize_presets(raw), [
+            {"name": "Mine", "base": "full", "keys": ["I", "SHIFT"]},
+            {"name": "Odd", "base": "none", "keys": []},
+        ])
+
+    def test_switching_presets_forgets_keys_no_longer_on_the_panel(self):
         ring = keys.KeyRing(60, "full+mouse")
         ring.record("KEY_W", True, at=1.0)
         ring.record("KEY_W", False, at=2.0)
@@ -559,15 +598,18 @@ class KeySetTests(_KeysDir):
         self.assertEqual(ring.intervals(0, 10), [[1.0, 3.0, "W"], [1.5, 3.0, "SHIFT"]])
         self.assertEqual(ring.release_all(at=4.0), [])
 
-    def test_unknown_panels_fall_back_to_compact(self):
+    def test_panel_strings_are_normalized(self):
         for bad in (None, "", "huge", "huge+mouse", 7):
-            self.assertEqual(keys.normalize_key_set(bad), "compact")
+            self.assertIn(keys.normalize_key_set(bad), ("compact", "compact+mouse"))
         self.assertEqual(keys.normalize_key_set("FULL+mouse"), "full+mouse")
+        whole = keys.panel_name("full", [k for row in keys.LAYOUT_FULL for k, _l, _s in row if k])
+        self.assertEqual(whole, "full")
 
     def test_the_sidecar_remembers_its_panel_and_old_ones_read_compact(self):
-        keys.save_sidecar("a", [[0.0, 1.0, "G"]], "full+mouse")
-        self.assertEqual(keys.load_sidecar_set("a"), "full+mouse")
-        self.assertEqual(keys.load_sidecar("a"), [[0.0, 1.0, "G"]])
+        panel = keys.panel_name("full", ["W", "I"], True)
+        keys.save_sidecar("a", [[0.0, 1.0, "I"], [0.0, 1.0, "W"]], panel)
+        self.assertEqual(keys.load_sidecar_set("a"), panel)
+        self.assertEqual(keys.load_sidecar("a"), [[0.0, 1.0, "I"], [0.0, 1.0, "W"]])
         keys.save_sidecar("b", [[0.0, 1.0, "W"]])
         self.assertNotIn('"set"', keys.sidecar_path("b").read_text())
         self.assertEqual(keys.load_sidecar_set("b"), "compact")
@@ -576,25 +618,47 @@ class KeySetTests(_KeysDir):
     def test_normalize_overlay_repairs_bad_values(self):
         from vice.config import Config, normalize_overlay
         cfg = Config()
-        cfg.overlay.keys_set, cfg.overlay.keys_mouse, cfg.overlay.keys_game_only = "huge", 1, 0
+        cfg.overlay.keys_preset, cfg.overlay.keys_mouse, cfg.overlay.keys_game_only = "huge", 1, 0
+        cfg.overlay.key_presets = [{"name": "Mine", "base": "full", "keys": ["KEY_I"]}, 5]
         normalize_overlay(cfg)
-        self.assertEqual((cfg.overlay.keys_set, cfg.overlay.keys_mouse, cfg.overlay.keys_game_only),
-                         ("compact", True, False))
+        self.assertEqual((cfg.overlay.keys_preset, cfg.overlay.keys_mouse, cfg.overlay.keys_game_only),
+                         ("standard", True, False))
+        cfg.overlay.keys_preset = "Mine"
+        normalize_overlay(cfg)
+        self.assertEqual(cfg.overlay.keys_preset, "Mine")
+        self.assertEqual(cfg.overlay.key_presets, [{"name": "Mine", "base": "full", "keys": ["I"]}])
 
-    def test_the_full_panel_draws_wider_and_the_compact_one_did_not_move(self):
+    def test_presets_survive_a_restart_and_older_settings_migrate(self):
+        from vice import config as config_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            with mock.patch.object(config_mod, "CONFIG_PATH", path), \
+                    mock.patch.object(config_mod, "CONFIG_DIR", Path(tmp)):
+                cfg = config_mod.Config()
+                cfg.overlay.key_presets = [{"name": "Mine", "base": "full", "keys": ["W", "I"]}]
+                cfg.overlay.keys_preset = "Mine"
+                config_mod.save(cfg)
+                again = config_mod.load()
+                self.assertEqual(again.overlay.keys_preset, "Mine")
+                self.assertEqual(again.overlay.key_presets, cfg.overlay.key_presets)
+                path.write_text('[overlay]\nkeys_set = "full"\n')
+                self.assertEqual(config_mod.load().overlay.keys_preset, "extended")
+                path.write_text('[overlay]\nkeys = true\n')
+                self.assertEqual(config_mod.load().overlay.keys_preset, "standard")
+
+    def test_the_bigger_panels_draw_wider_and_the_standard_one_did_not_move(self):
         try:
             from vice import key_overlay
         except ImportError:
             self.skipTest("overlay module not importable")
         compact = key_overlay.panel_size(1.0)
         self.assertEqual(key_overlay.panel_size(1.0, "compact"), compact)
-        wide = key_overlay.panel_size(1.0, "full+mouse")
-        self.assertGreater(wide[0], compact[0])
-        self.assertGreater(wide[1], compact[1])
-        # Every key fits inside the panel.
-        for _k, _l, x, y, w, h in key_overlay.key_rects(1.0, (), "qwerty", "full+mouse"):
-            self.assertLessEqual(x + w, wide[0])
-            self.assertLessEqual(y + h, wide[1])
+        for panel in ("full+mouse", "keyboard", keys.panel_name("none", ["I", "F1"])):
+            size = key_overlay.panel_size(1.0, panel)
+            for _k, _l, x, y, w, h in key_overlay.key_rects(1.0, (), "qwerty", panel):
+                self.assertLessEqual(x + w, size[0], panel)
+                self.assertLessEqual(y + h, size[1], panel)
+        self.assertGreater(key_overlay.panel_size(1.0, "keyboard")[0], compact[0])
 
     def test_the_panels_match_the_web_ui(self):
         """ui-src/lib/keyLayout.ts draws the same panels in the viewer."""
@@ -604,9 +668,22 @@ class KeySetTests(_KeysDir):
 
         def ts_rows(name):
             block = re.search(rf"export const {name}[^=]*= \[(.*?)\n\];", ts, re.S).group(1)
-            return [(None if k == "null" else k.strip("'"), l, float(w))
-                    for k, l, w in re.findall(r"\[(null|'\w+'), '(.*?)', ([\d.]+)\]", block)]
+            out = []
+            pattern = (r"\[(null|'\w+'), (?:'((?:\\\\|[^'])*)'|\"([^\"]*)\"), ([\d.]+)\]"
+                       r"|keys\('([^']*)'\)")
+            for m in re.finditer(pattern, block):
+                if m.group(5) is not None:
+                    out += [(k, k, 1.0) for k in m.group(5).split()]
+                    continue
+                k = m.group(1)
+                label = m.group(2) if m.group(2) is not None else m.group(3)
+                out.append((None if k == "null" else k.strip("'"), label.replace("\\\\", "\\"),
+                            float(m.group(4))))
+            return out
 
         flat = lambda rows: [(k, l, float(w)) for row in rows for k, l, w in row]
         self.assertEqual(ts_rows("KEY_LAYOUT_FULL"), flat(keys.LAYOUT_FULL))
+        self.assertEqual(ts_rows("KEY_LAYOUT_KEYBOARD"), flat(keys.LAYOUT_KEYBOARD))
         self.assertEqual(ts_rows("MOUSE_ROW"), [(k, l, float(w)) for k, l, w in keys.MOUSE_ROW])
+        builtin = re.search(r"BUILTIN_PRESETS[^=]*= \{(.*?)\};", ts, re.S).group(1)
+        self.assertEqual(dict(re.findall(r"(\w+): '(\w+)'", builtin)), keys.BUILTIN_PRESETS)

@@ -10,6 +10,7 @@ export function KeyPicker({
   layout,
   keySet,
   onChange,
+  onRemove,
 }: {
   hidden: string[];
   /** Which keyboard the labels are for. QWERTY when unset. */
@@ -17,6 +18,8 @@ export function KeyPicker({
   /** Which panel, compact or full. Compact when unset. */
   keySet?: string;
   onChange: (next: string[]) => void;
+  /** A user preset: a click takes the key out of the preset instead. */
+  onRemove?: (id: string) => void;
 }) {
   const rows = keyLayoutRows(layout, keySet);
   const columns = keyLayoutColumns(rows);
@@ -37,8 +40,11 @@ export function KeyPicker({
                 style={{gridColumn: `span ${span * 2}`}}
                 aria-pressed={on}
                 aria-label={label || t('settings.keySpace')}
-                disabled={on && lastOne}
-                onClick={() => onChange(on ? [...hidden, id] : hidden.filter(key => key !== id))}>
+                disabled={!onRemove && on && lastOne}
+                title={onRemove ? t('settings.keyPresetRemoveKey') : undefined}
+                onClick={() =>
+                  onRemove ? onRemove(id) : onChange(on ? [...hidden, id] : hidden.filter(key => key !== id))
+                }>
                 {label}
               </button>
             );

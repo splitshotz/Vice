@@ -48,8 +48,8 @@ from .config import (
     save as save_config,
 )
 from .hotkey import HotkeyListener, can_access_hotkeys, list_available_keys
-from .keys import (MOUSE_KEYS, KeyRing, key_set_keys, panel_name as key_panel_name,
-                   save_sidecar as save_key_sidecar)
+from .keys import (BUILTIN_PRESETS as BUILTIN_KEY_PRESETS, MOUSE_KEYS, KeyRing, key_set_keys,
+                   preset_panel as key_preset_panel, save_sidecar as save_key_sidecar)
 from .media import cleanup_temp_files, probe_media
 from .overlay_host import KeyOverlayHost
 from .platform_info import detect_platform
@@ -1449,22 +1449,28 @@ class ViceDaemon:
             else:
                 self.key_ring.use_key_set(self._key_panel())
             self.key_ring.horizon = horizon
-            self.key_ring.hide(ov.keys_hidden)
+            self.key_ring.hide(self._key_hidden())
         else:
             self.key_ring = None
         reading = self.key_ring is not None
         # Mice are only opened while the panel has a mouse button left on it.
         self.hotkeys.set_watch_mice(
-            reading and bool((key_set_keys(self._key_panel()) & MOUSE_KEYS) - set(ov.keys_hidden)))
+            reading and bool((key_set_keys(self._key_panel()) & MOUSE_KEYS) - set(self._key_hidden())))
         self._sync_key_focus_loop(reading and ov.keys_game_only)
         place = {"position": ov.keys_position, "x": ov.keys_x, "y": ov.keys_y,
                  "scale": ov.keys_scale}
-        await self.key_overlay.sync(ov.keys, place, self.cfg.sharing.embed_color, ov.keys_hidden,
+        await self.key_overlay.sync(ov.keys, place, self.cfg.sharing.embed_color, self._key_hidden(),
                                     ov.keys_layout, self._key_panel())
 
     def _key_panel(self) -> str:
         ov = self.cfg.overlay
-        return key_panel_name(ov.keys_set, ov.keys_mouse)
+        return key_preset_panel(ov.keys_preset, ov.key_presets, ov.keys_mouse)
+
+    def _key_hidden(self) -> list[str]:
+        """Keys taken off a built-in panel. A user preset is its own list of
+        keys, so nothing is hidden from it."""
+        ov = self.cfg.overlay
+        return list(ov.keys_hidden) if ov.keys_preset in BUILTIN_KEY_PRESETS else []
 
     def _sync_key_focus_loop(self, wanted: bool) -> None:
         task = getattr(self, "_key_focus_task", None)

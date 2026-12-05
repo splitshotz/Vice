@@ -20,7 +20,8 @@ else:
 
 import tomli_w
 
-from .keys import DEFAULT_KEY_LAYOUT, DEFAULT_KEY_SET, KEY_LAYOUTS, KEY_SETS, LAYOUT_KEYS
+from .keys import (BUILTIN_PRESETS, DEFAULT_KEY_LAYOUT, DEFAULT_KEY_PRESET, KEY_LAYOUTS,
+                   LAYOUT_KEYS, normalize_presets)
 from .runtime import actual_home_dir, resolve_path
 
 CONFIG_DIR = actual_home_dir() / ".config" / "vice"
@@ -325,12 +326,18 @@ class OverlayConfig:
     # stay where they are and the same physical key lights up either way; only
     # what is printed on them changes.
     keys_layout: str = DEFAULT_KEY_LAYOUT
-    # Which panel: "compact" (1 to 5, Q to F, Tab, Shift, Ctrl, Space) or
-    # "full" (1 to 6, Q to B, Caps and Alt as well). Only the keys on the
-    # chosen panel are read, shown or kept with clips.
-    keys_set: str = DEFAULT_KEY_SET
-    # Add a row with the mouse buttons (left, middle, right, back, forward)
-    # under the panel. Mice are only opened while this is on.
+    # Which keys the panel shows, reads and keeps with clips: a built-in
+    # preset ("standard", the panel Vice has always had; "extended", which
+    # adds 6, T, Y, G, H, Z to B, Caps and Alt; "keyboard", the whole main
+    # block) or the name of one in key_presets.
+    keys_preset: str = DEFAULT_KEY_PRESET
+    # The user's own presets: [{"name": "...", "base": "full", "keys": [...]}].
+    # base is the layout keys keep their places on ("compact", "full",
+    # "keyboard" or "none"); keys are ids ("W", "SHIFT") or evdev names
+    # ("KEY_I"). Keys off the base layout get rows of their own.
+    key_presets: list[dict] = field(default_factory=list)
+    # Add a row with the mouse buttons (left, middle, right, back and
+    # forward) under the panel. Mice are only opened while this is on.
     keys_mouse: bool = False
     # Read keys only while a recognised game has focus, the same detection
     # that tags clips. Off reads them everywhere, as before.
@@ -521,11 +528,15 @@ def normalize_overlay(cfg: "Config") -> None:
         log.warning("overlay.keys_layout=%r is unknown, using %s", ov.keys_layout, DEFAULT_KEY_LAYOUT)
         layout = DEFAULT_KEY_LAYOUT
     ov.keys_layout = layout
-    key_set = str(ov.keys_set or "").strip().lower()
-    if key_set not in KEY_SETS:  # a bare panel; the mouse row is keys_mouse
-        log.warning("overlay.keys_set=%r is unknown, using %s", ov.keys_set, DEFAULT_KEY_SET)
-        key_set = DEFAULT_KEY_SET
-    ov.keys_set = key_set
+    ov.key_presets = normalize_presets(ov.key_presets)
+    preset = str(ov.keys_preset or "").strip()
+    known = set(BUILTIN_PRESETS) | {p["name"] for p in ov.key_presets}
+    if preset.lower() in BUILTIN_PRESETS:
+        preset = preset.lower()
+    elif preset not in known:
+        log.warning("overlay.keys_preset=%r is unknown, using %s", ov.keys_preset, DEFAULT_KEY_PRESET)
+        preset = DEFAULT_KEY_PRESET
+    ov.keys_preset = preset
     ov.keys_mouse = bool(ov.keys_mouse)
     ov.keys_game_only = bool(ov.keys_game_only)
 
@@ -643,6 +654,15 @@ def _known_keys(cls, data: dict) -> dict:
     return {k: v for k, v in data.items() if k in known}
 
 
+def _migrate_overlay(merged: dict, raw: dict) -> dict:
+    """Settings an earlier build of the key presets wrote: keys_set
+    ("compact"/"full") becomes keys_preset when no preset was chosen yet."""
+    out = dict(merged)
+    if isinstance(raw, dict) and "keys_preset" not in raw and "keys_set" in raw:
+        out["keys_preset"] = {"full": "extended"}.get(str(raw["keys_set"]).lower(), DEFAULT_KEY_PRESET)
+    return out
+
+
 def load() -> Config:
     """Load config from disk, filling in defaults for any missing keys."""
     if not CONFIG_PATH.exists():
@@ -697,7 +717,8 @@ def load() -> Config:
             **_known_keys(NotificationsConfig, merged.get("notifications", {}))
         ),
         ui=UIConfig(**_known_keys(UIConfig, merged.get("ui", {}))),
-        overlay=OverlayConfig(**_known_keys(OverlayConfig, merged.get("overlay", {}))),
+        overlay=OverlayConfig(**_known_keys(OverlayConfig, _migrate_overlay(
+            merged.get("overlay", {}), raw.get("overlay", {})))),
         voice=VoiceConfig(**_known_keys(VoiceConfig, merged.get("voice", {}))),
     )
     ensure_buffer_covers_clip_presets(cfg)

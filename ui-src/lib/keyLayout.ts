@@ -9,11 +9,13 @@ export const KEY_LAYOUT: Array<Array<[string | null, string, number]>> = [
   [['CTRL', 'Ctrl', 1.5], ['SPACE', '', 4]],
 ];
 
+type Row = Array<[string | null, string, number]>;
+
 /**
- * The full panel, the same as LAYOUT_FULL in vice/keys.py: 1 to 6, Q to B,
- * Caps and Alt (#258). Widths are in half units.
+ * The extended panel, the same as LAYOUT_FULL in vice/keys.py: 1 to 6, Q to
+ * B, Caps and Alt (#258). Widths are in half units.
  */
-export const KEY_LAYOUT_FULL: Array<Array<[string | null, string, number]>> = [
+export const KEY_LAYOUT_FULL: Row[] = [
   [[null, '', 0.5], ['1', '1', 1], ['2', '2', 1], ['3', '3', 1], ['4', '4', 1], ['5', '5', 1], ['6', '6', 1]],
   [['TAB', 'Tab', 1.5], ['Q', 'Q', 1], ['W', 'W', 1], ['E', 'E', 1], ['R', 'R', 1], ['T', 'T', 1], ['Y', 'Y', 1]],
   [['CAPS', 'Caps', 1.5], ['A', 'A', 1], ['S', 'S', 1], ['D', 'D', 1], ['F', 'F', 1], ['G', 'G', 1], ['H', 'H', 1]],
@@ -21,8 +23,20 @@ export const KEY_LAYOUT_FULL: Array<Array<[string | null, string, number]>> = [
   [['CTRL', 'Ctrl', 1.5], ['ALT', 'Alt', 1.5], ['SPACE', '', 4.5]],
 ];
 
-/** The mouse buttons, a row under either panel (MOUSE_ROW in vice/keys.py). */
-export const MOUSE_ROW: Array<[string | null, string, number]> = [
+const keys = (ids: string): Row => ids.split(' ').map(k => [k, k, 1]);
+
+/** The whole main block of a keyboard, LAYOUT_KEYBOARD in vice/keys.py. */
+export const KEY_LAYOUT_KEYBOARD: Row[] = [
+  [['ESC', 'Esc', 1], [null, '', 0.5], ...keys('F1 F2 F3 F4'), [null, '', 0.5], ...keys('F5 F6 F7 F8'), [null, '', 0.5], ...keys('F9 F10 F11 F12')],
+  [['GRAVE', '`', 1], ...keys('1 2 3 4 5 6 7 8 9 0'), ['MINUS', '-', 1], ['EQUAL', '=', 1], ['BACKSPACE', 'Bksp', 2]],
+  [['TAB', 'Tab', 1.5], ...keys('Q W E R T Y U I O P'), ['LEFTBRACE', '[', 1], ['RIGHTBRACE', ']', 1], ['BACKSLASH', '\\', 1.5]],
+  [['CAPS', 'Caps', 2], ...keys('A S D F G H J K L'), ['SEMICOLON', ';', 1], ['APOSTROPHE', "'", 1], ['ENTER', 'Enter', 2]],
+  [['SHIFT', 'Shift', 2.5], ...keys('Z X C V B N M'), ['COMMA', ',', 1], ['DOT', '.', 1], ['SLASH', '/', 1]],
+  [['CTRL', 'Ctrl', 1.5], ['LEFTMETA', 'Win', 1.5], ['ALT', 'Alt', 1.5], ['SPACE', '', 6]],
+];
+
+/** The mouse buttons, a row under any panel (MOUSE_ROW in vice/keys.py). */
+export const MOUSE_ROW: Row = [
   ['MOUSE_LEFT', 'LMB', 1.5],
   ['MOUSE_MIDDLE', 'MMB', 1],
   ['MOUSE_RIGHT', 'RMB', 1.5],
@@ -31,24 +45,138 @@ export const MOUSE_ROW: Array<[string | null, string, number]> = [
   ['MOUSE_FORWARD', 'M5', 1],
 ];
 
-/** Panels the overlay can draw, the same as KEY_SETS in vice/keys.py. */
-export const KEY_SETS = {compact: KEY_LAYOUT, full: KEY_LAYOUT_FULL} as const;
-export type KeySetName = keyof typeof KEY_SETS;
-export const DEFAULT_KEY_SET: KeySetName = 'compact';
-const MOUSE_SUFFIX = '+mouse';
+/** Layouts a panel is drawn from, the same as KEY_SETS in vice/keys.py. */
+export const KEY_SETS: Record<string, Row[]> = {
+  compact: KEY_LAYOUT,
+  full: KEY_LAYOUT_FULL,
+  keyboard: KEY_LAYOUT_KEYBOARD,
+  none: [],
+};
+export const DEFAULT_KEY_SET = 'compact';
 
-/** `name` when it is a known panel, the default otherwise. */
-export function normalizeKeySet(name: unknown): KeySetName {
-  const value = String(name ?? '').trim().toLowerCase().replace(MOUSE_SUFFIX, '');
-  return value in KEY_SETS ? (value as KeySetName) : DEFAULT_KEY_SET;
+/** Built-in presets onto the layout each draws whole (BUILTIN_PRESETS). */
+export const BUILTIN_PRESETS: Record<string, string> = {
+  standard: 'compact',
+  extended: 'full',
+  keyboard: 'keyboard',
+};
+export const DEFAULT_KEY_PRESET = 'standard';
+
+export type KeyPreset = {name: string; base: string; keys: string[]};
+
+const MOUSE_SUFFIX = '+mouse';
+const KEY_ID = /^[A-Z0-9_]{1,20}$/;
+
+/** evdev names the panels call something else (EVDEV_TO_KEY in vice/keys.py). */
+const EVDEV_TO_KEY: Record<string, string> = {
+  KEY_TAB: 'TAB',
+  KEY_CAPSLOCK: 'CAPS',
+  KEY_LEFTSHIFT: 'SHIFT',
+  KEY_RIGHTSHIFT: 'SHIFT',
+  KEY_LEFTCTRL: 'CTRL',
+  KEY_RIGHTCTRL: 'CTRL',
+  KEY_LEFTALT: 'ALT',
+  KEY_RIGHTALT: 'ALT',
+  KEY_SPACE: 'SPACE',
+};
+
+/** The panel id of a key: evdev name, captured combo, or an id already. */
+export function keyId(name: unknown): string | null {
+  let value = String(name ?? '').trim().toUpperCase().split('+').pop() ?? '';
+  if (EVDEV_TO_KEY[value]) return EVDEV_TO_KEY[value];
+  value = value.replace(/^KEY_/, '');
+  if (EVDEV_TO_KEY[`KEY_${value}`]) return EVDEV_TO_KEY[`KEY_${value}`];
+  if (!KEY_ID.test(value) || value === 'RESERVED' || value === 'UNKNOWN' || value.startsWith('BTN_')) return null;
+  return value;
 }
 
-/**
- * One panel name from the two settings, as vice/keys.py panel_name() makes it:
- * a set, ending in "+mouse" when the mouse row is on.
- */
-export function keyPanelName(keySet: unknown, mouse: boolean): string {
-  return normalizeKeySet(keySet) + (mouse ? MOUSE_SUFFIX : '');
+function layoutIds(base: string): string[] {
+  return (KEY_SETS[base] ?? []).flat().flatMap(([id]) => (id ? [id] : []));
+}
+
+/** A preset's keys as panel ids, deduplicated, in order. */
+export function normalizePresetKeys(raw: unknown): string[] {
+  const out: string[] = [];
+  for (const item of Array.isArray(raw) ? raw : []) {
+    const id = keyId(item);
+    if (id && !id.startsWith('MOUSE_') && !out.includes(id)) out.push(id);
+  }
+  return out;
+}
+
+/** One panel string, as panel_name() in vice/keys.py makes it. */
+export function panelName(base: string, ids: string[] | null, mouse: boolean): string {
+  const layout = base in KEY_SETS ? base : DEFAULT_KEY_SET;
+  let keysPart = '';
+  if (ids !== null) {
+    const norm = normalizePresetKeys(ids);
+    const whole = layout !== 'none' && norm.join(',') === layoutIds(layout).join(',');
+    if (!whole) keysPart = '|' + norm.join(',');
+  } else if (layout === 'none') {
+    keysPart = '|';
+  }
+  return layout + keysPart + (mouse ? MOUSE_SUFFIX : '');
+}
+
+/** The panel string for a preset id or user preset name. */
+export function presetPanel(preset: string, presets: KeyPreset[], mouse: boolean): string {
+  const builtin = BUILTIN_PRESETS[preset.toLowerCase()];
+  if (builtin) return panelName(builtin, null, mouse);
+  const own = presets.find(p => p.name === preset);
+  if (own) return panelName(own.base, own.keys, mouse);
+  return panelName(BUILTIN_PRESETS[DEFAULT_KEY_PRESET], null, mouse);
+}
+
+function parsePanel(name: unknown): {base: string; ids: string[] | null; mouse: boolean} {
+  let value = String(name ?? '').trim();
+  const mouse = value.toLowerCase().endsWith(MOUSE_SUFFIX);
+  if (mouse) value = value.slice(0, -MOUSE_SUFFIX.length);
+  const bar = value.indexOf('|');
+  const base = (bar >= 0 ? value.slice(0, bar) : value).trim().toLowerCase();
+  if (!(base in KEY_SETS)) return {base: DEFAULT_KEY_SET, ids: null, mouse};
+  const ids = bar >= 0 ? normalizePresetKeys(value.slice(bar + 1).split(',')) : base === 'none' ? [] : null;
+  return {base, ids, mouse};
+}
+
+const extraLabel = (k: string) => (k.length <= 3 ? k : k[0] + k.slice(1, 5).toLowerCase());
+
+const KNOWN_LABELS: Record<string, string> = Object.fromEntries(
+  [...KEY_LAYOUT_KEYBOARD, ...KEY_LAYOUT_FULL, ...KEY_LAYOUT, MOUSE_ROW]
+    .flat()
+    .flatMap(([id, label]) => (id && label ? [[id, label]] : [])),
+);
+
+function panelRows(name: unknown): Row[] {
+  const {base, ids, mouse} = parsePanel(name);
+  let rows: Row[];
+  if (ids === null) {
+    rows = KEY_SETS[base].map(row => [...row]);
+  } else {
+    const chosen = new Set(ids);
+    rows = KEY_SETS[base]
+      .map(row => row.map(([id, label, span]): [string | null, string, number] =>
+        id === null || chosen.has(id) ? [id, label, span] : [null, '', span],
+      ))
+      .filter(row => row.some(([id]) => id !== null));
+    const onLayout = new Set(layoutIds(base));
+    const added = ids.filter(id => !onLayout.has(id));
+    for (let at = 0; at < added.length; at += 7) {
+      rows.push(added.slice(at, at + 7).map((id): [string, string, number] => [id, KNOWN_LABELS[id] ?? extraLabel(id), 1]));
+    }
+  }
+  if (mouse) rows.push([...MOUSE_ROW]);
+  return rows;
+}
+
+/** Every key id on panel `name`. */
+export function panelKeys(name: unknown): string[] {
+  return panelRows(name).flat().flatMap(([id]) => (id ? [id] : []));
+}
+
+/** Whether a panel reads letters beyond the standard ones (privacy note). */
+export function panelReadsText(name: unknown): boolean {
+  const standard = new Set(layoutIds('compact'));
+  return panelKeys(name).some(id => /^[A-Z]$/.test(id) && !standard.has(id));
 }
 
 /** Grid columns a panel needs: its widest row, in half units. */
@@ -69,7 +197,7 @@ export const DEFAULT_KEY_LAYOUT: KeyLayoutName = 'qwerty';
  */
 const LAYOUT_LABELS: Record<KeyLayoutName, Record<string, string>> = {
   qwerty: {},
-  azerty: {Q: 'A', W: 'Z', A: 'Q', Z: 'W'},
+  azerty: {Q: 'A', W: 'Z', A: 'Q', Z: 'W', SEMICOLON: 'M', M: ','},
 };
 
 /** `name` when it is a known layout, the default otherwise. */
@@ -81,9 +209,7 @@ export function normalizeKeyLayout(name: unknown): KeyLayoutName {
 /** Panel `keySet` with the labels of layout `name`. Same keys, same widths. */
 export function keyLayoutRows(name: unknown, keySet?: unknown): typeof KEY_LAYOUT {
   const labels = LAYOUT_LABELS[normalizeKeyLayout(name)];
-  const base = KEY_SETS[normalizeKeySet(keySet)];
-  const rows = String(keySet ?? '').endsWith(MOUSE_SUFFIX) ? [...base, MOUSE_ROW] : base;
-  return rows.map(row =>
+  return panelRows(keySet).map(row =>
     row.map(([id, label, span]): [string | null, string, number] => [
       id,
       id !== null && labels[id] !== undefined ? labels[id] : label,

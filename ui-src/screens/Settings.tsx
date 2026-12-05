@@ -35,7 +35,8 @@ import {useAccentChoice} from '../lib/accentChoice';
 import {customAccent as deriveCustom} from '../theme/viceTheme';
 import {AudioTracks, type AudioSource} from '../components/settings/AudioTracks';
 import {KeyPicker} from '../components/settings/KeyPicker';
-import {keyPanelName} from '../lib/keyLayout';
+import {panelReadsText, presetPanel} from '../lib/keyLayout';
+import {KeyPresets} from '../components/settings/KeyPresets';
 import {SoundPackPicker} from '../components/settings/SoundPackPicker';
 import {KeyCapture} from '../components/settings/KeyCapture';
 import {
@@ -208,6 +209,10 @@ export function Settings() {
       </div>
     );
   }
+
+  // The user's own key preset when one is picked, and the panel it draws.
+  const ownPreset = draft.keyOverlayPresets.find(p => p.name === draft.keyOverlayPreset) ?? null;
+  const keyPanel = presetPanel(draft.keyOverlayPreset, draft.keyOverlayPresets, draft.keyOverlayMouse);
 
   const fail = (title: string, err: unknown) =>
     notify({
@@ -1239,18 +1244,22 @@ export function Settings() {
             />
           </Row>
 
-          <Row label={t('settings.keyOverlaySet')} help={t('settings.keyOverlaySetHelp')}>
-            <Select
-              label={t('settings.keyOverlaySet')}
-              value={draft.keyOverlaySet}
-              onChange={keyOverlaySet => {
-                update({keyOverlaySet});
-                void persistNow({overlay: {keys_set: keyOverlaySet}}, () => undefined, t('settings.errSaveOverlay'));
+          <Row label={t('settings.keyPreset')} stack help={t('settings.keyPresetHelp')}>
+            <KeyPresets
+              preset={draft.keyOverlayPreset}
+              presets={draft.keyOverlayPresets}
+              mouse={draft.keyOverlayMouse}
+              onUnsupported={() =>
+                notify({kind: 'error', title: t('settings.keyUnsupported'), tone: 'error', holdMs: 4000})
+              }
+              onChange={(keyOverlayPreset, keyOverlayPresets) => {
+                update({keyOverlayPreset, keyOverlayPresets});
+                void persistNow(
+                  {overlay: {keys_preset: keyOverlayPreset, key_presets: keyOverlayPresets}},
+                  () => undefined,
+                  t('settings.errSaveOverlay'),
+                );
               }}
-              options={[
-                ['compact', t('settings.overlaySetCompact')],
-                ['full', t('settings.overlaySetFull')],
-              ]}
             />
           </Row>
 
@@ -1265,11 +1274,34 @@ export function Settings() {
             />
           </Row>
 
-          <Row label={t('settings.keyOverlayKeys')} stack help={t('settings.keyOverlayKeysHelp')}>
+          <Row
+            label={t('settings.keyOverlayKeys')}
+            stack
+            help={t(ownPreset ? 'settings.keyPresetKeysHelp' : 'settings.keyOverlayKeysHelp')}
+            note={
+              panelReadsText(keyPanel) && !draft.keyOverlayGameOnly
+                ? {text: t('settings.keyPresetPrivacy'), tone: 'warning'}
+                : null
+            }>
             <KeyPicker
-              hidden={draft.keyOverlayHidden}
+              hidden={ownPreset ? [] : draft.keyOverlayHidden}
               layout={draft.keyOverlayLayout}
-              keySet={keyPanelName(draft.keyOverlaySet, draft.keyOverlayMouse)}
+              keySet={keyPanel}
+              onRemove={
+                ownPreset
+                  ? id => {
+                      const keyOverlayPresets = draft.keyOverlayPresets.map(p =>
+                        p === ownPreset ? {...p, keys: p.keys.filter(k => k !== id)} : p,
+                      );
+                      update({keyOverlayPresets});
+                      void persistNow(
+                        {overlay: {key_presets: keyOverlayPresets}},
+                        () => undefined,
+                        t('settings.errSaveOverlay'),
+                      );
+                    }
+                  : undefined
+              }
               onChange={keyOverlayHidden => {
                 update({keyOverlayHidden});
                 void persistNow({overlay: {keys_hidden: keyOverlayHidden}}, () => undefined, t('settings.errSaveOverlay'));

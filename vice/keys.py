@@ -8,6 +8,7 @@ need were never stored (#209).
 from __future__ import annotations
 
 import json
+import re
 import logging
 import os
 import time
@@ -30,9 +31,9 @@ LAYOUT: list[list[tuple[Optional[str], str, float]]] = [
     [("CTRL", "Ctrl", 1.5), ("SPACE", "", 4)],
 ]
 
-# The full panel, for games that use more than movement: the left side of the
-# keyboard from 1 to 6 and Q to B, Caps and Alt (#258). Widths are in half
-# units, which is what the UI's grid can draw.
+# The extended panel: the left side of the keyboard from 1 to 6 and Q to B,
+# Caps and Alt, for games with more binds than movement (#258). Widths are in
+# half units, which is what the UI's grid can draw.
 LAYOUT_FULL: list[list[tuple[Optional[str], str, float]]] = [
     [(None, "", 0.5), ("1", "1", 1), ("2", "2", 1), ("3", "3", 1), ("4", "4", 1), ("5", "5", 1),
      ("6", "6", 1)],
@@ -44,42 +45,62 @@ LAYOUT_FULL: list[list[tuple[Optional[str], str, float]]] = [
     [("CTRL", "Ctrl", 1.5), ("ALT", "Alt", 1.5), ("SPACE", "", 4.5)],
 ]
 
-# The mouse buttons, a row of their own under either panel when asked for.
+
+def _keys(ids: str) -> list[tuple[Optional[str], str, float]]:
+    return [(k, k, 1) for k in ids.split()]
+
+
+# The whole main block of a keyboard. Ids are the evdev name without KEY_,
+# except the keys the smaller panels already name (SHIFT, CTRL, ALT, CAPS).
+LAYOUT_KEYBOARD: list[list[tuple[Optional[str], str, float]]] = [
+    [("ESC", "Esc", 1), (None, "", 0.5), *_keys("F1 F2 F3 F4"), (None, "", 0.5),
+     *_keys("F5 F6 F7 F8"), (None, "", 0.5), *_keys("F9 F10 F11 F12")],
+    [("GRAVE", "`", 1), *_keys("1 2 3 4 5 6 7 8 9 0"), ("MINUS", "-", 1), ("EQUAL", "=", 1),
+     ("BACKSPACE", "Bksp", 2)],
+    [("TAB", "Tab", 1.5), *_keys("Q W E R T Y U I O P"), ("LEFTBRACE", "[", 1),
+     ("RIGHTBRACE", "]", 1), ("BACKSLASH", "\\", 1.5)],
+    [("CAPS", "Caps", 2), *_keys("A S D F G H J K L"), ("SEMICOLON", ";", 1),
+     ("APOSTROPHE", "'", 1), ("ENTER", "Enter", 2)],
+    [("SHIFT", "Shift", 2.5), *_keys("Z X C V B N M"), ("COMMA", ",", 1), ("DOT", ".", 1),
+     ("SLASH", "/", 1)],
+    [("CTRL", "Ctrl", 1.5), ("LEFTMETA", "Win", 1.5), ("ALT", "Alt", 1.5), ("SPACE", "", 6)],
+]
+
+# The mouse buttons, a row of their own under any panel when asked for.
 MOUSE_ROW: list[tuple[Optional[str], str, float]] = [
     ("MOUSE_LEFT", "LMB", 1.5), ("MOUSE_MIDDLE", "MMB", 1), ("MOUSE_RIGHT", "RMB", 1.5),
     (None, "", 0.5), ("MOUSE_BACK", "M4", 1), ("MOUSE_FORWARD", "M5", 1),
 ]
 
-# Which panel the overlay draws, and so which keys it reads at all. "compact"
-# is the one Vice has always had; only the keys of the chosen panel are ever
-# recorded, so a smaller panel still keeps less of what is typed. A panel name
-# may end in "+mouse" for the mouse row under it, which is how the two
-# settings (overlay.keys_set, overlay.keys_mouse) travel as one value to the
-# overlay process and into a clip's saved keys.
+# Layouts a panel is drawn from. "none" is an empty one, for presets built
+# from scratch, whose keys all go on rows of their own.
 KEY_SETS: dict[str, list[list[tuple[Optional[str], str, float]]]] = {
     "compact": LAYOUT,
     "full": LAYOUT_FULL,
+    "keyboard": LAYOUT_KEYBOARD,
+    "none": [],
 }
 DEFAULT_KEY_SET = "compact"
+
+# Built-in key presets, by id, onto the layout each draws whole. "standard"
+# is the panel Vice has always had and stays the default. User presets live
+# in overlay.key_presets and name one of these layouts as their base.
+BUILTIN_PRESETS: dict[str, str] = {
+    "standard": "compact",
+    "extended": "full",
+    "keyboard": "keyboard",
+}
+DEFAULT_KEY_PRESET = "standard"
+
+# A panel travels as one string, to the overlay process and into a clip's
+# saved keys: "<layout>", then "|<ids>" when only some keys (or keys from
+# off the layout) are on it, then "+mouse" for the mouse row.
 MOUSE_SUFFIX = "+mouse"
-
-
-def panel_name(key_set: object, mouse: bool = False) -> str:
-    """One panel name from the two settings."""
-    base = normalize_key_set(key_set).removesuffix(MOUSE_SUFFIX)
-    return base + MOUSE_SUFFIX if mouse else base
-
-
-def _panel_rows(name: object) -> list[list[tuple[Optional[str], str, float]]]:
-    name = normalize_key_set(name)
-    base = KEY_SETS[name.removesuffix(MOUSE_SUFFIX)]
-    return base + [MOUSE_ROW] if name.endswith(MOUSE_SUFFIX) else base
-
+MAX_PRESET_KEYS = 120
+_KEY_ID = re.compile(r"^[A-Z0-9_]{1,20}$")
 
 # evdev names onto layout ids. Left and right modifiers are one key on screen.
 EVDEV_TO_KEY: dict[str, str] = {
-    **{f"KEY_{n}": n for n in "123456"},
-    **{f"KEY_{c}": c for c in "QWERTYASDFGHZXCVB"},
     "KEY_TAB": "TAB",
     "KEY_CAPSLOCK": "CAPS",
     "KEY_LEFTSHIFT": "SHIFT",
@@ -101,14 +122,105 @@ EVDEV_TO_KEY: dict[str, str] = {
 MOUSE_KEYS = frozenset(k for k in EVDEV_TO_KEY.values() if k.startswith("MOUSE_"))
 
 
-def normalize_key_set(name: object) -> str:
-    """*name* when it is a known panel (optionally with "+mouse"), the
-    default otherwise."""
-    value = str(name or "").strip().lower()
-    base = value.removesuffix(MOUSE_SUFFIX)
-    if base not in KEY_SETS:
-        return DEFAULT_KEY_SET
+def key_id(name: object) -> Optional[str]:
+    """The panel id of a key: an evdev name ("KEY_I", "KEY_LEFTSHIFT"), a
+    captured combo (its main key), or an id already ("I", "SHIFT"). None for
+    anything that cannot be a key."""
+    value = str(name or "").strip().upper().split("+")[-1]
+    if value in EVDEV_TO_KEY:
+        return EVDEV_TO_KEY[value]
+    value = value.removeprefix("KEY_")
+    mapped = EVDEV_TO_KEY.get(f"KEY_{value}")
+    if mapped:
+        return mapped
+    if not _KEY_ID.match(value) or value in {"RESERVED", "UNKNOWN"} or value.startswith("BTN_"):
+        return None
     return value
+
+
+def normalize_preset_keys(raw: object) -> list[str]:
+    """A preset's keys as panel ids, deduplicated, in order."""
+    items = raw if isinstance(raw, (list, tuple)) else []
+    out: list[str] = []
+    for item in items:
+        key = key_id(item)
+        if key is not None and key not in MOUSE_KEYS and key not in out:
+            out.append(key)
+        if len(out) >= MAX_PRESET_KEYS:
+            break
+    return out
+
+
+def _layout_ids(base: str) -> list[str]:
+    return [k for row in KEY_SETS[base] for k, _l, _s in row if k is not None]
+
+
+def _parse_panel(name: object) -> tuple[str, Optional[tuple[str, ...]], bool]:
+    value = str(name or "").strip()
+    mouse = value.lower().endswith(MOUSE_SUFFIX)
+    if mouse:
+        value = value[:-len(MOUSE_SUFFIX)]
+    base, sep, ids = value.partition("|")
+    base = base.strip().lower()
+    if base not in KEY_SETS:
+        return DEFAULT_KEY_SET, None, mouse
+    keys = tuple(normalize_preset_keys(ids.split(","))) if sep else None
+    if keys is not None and base != "none" and list(keys) == _layout_ids(base):
+        keys = None                       # every key of the layout: just the layout
+    if base == "none" and keys is None:
+        keys = ()
+    return base, keys, mouse
+
+
+def panel_name(base: object, keys: Optional[Iterable[str]] = None, mouse: bool = False) -> str:
+    """One panel string: layout *base*, only *keys* when given (None is the
+    whole layout), and the mouse row."""
+    layout = str(base or "").strip().lower()
+    if layout not in KEY_SETS:
+        layout = DEFAULT_KEY_SET
+    ids = None if keys is None else normalize_preset_keys(list(keys))
+    name = layout + ("|" + ",".join(ids) if ids is not None else "")
+    base_, keys_, _ = _parse_panel(name)
+    name = base_ + ("|" + ",".join(keys_) if keys_ is not None else "")
+    return name + (MOUSE_SUFFIX if mouse else "")
+
+
+def normalize_key_set(name: object) -> str:
+    """*name* as a valid panel string, the default panel for anything else.
+    Older names ("compact", "full", "full+mouse") are valid as they are."""
+    base, keys, mouse = _parse_panel(name)
+    return panel_name(base, keys, mouse)
+
+
+def _extra_label(key: str) -> str:
+    return key if len(key) <= 3 else key[:1] + key[1:5].lower()
+
+
+# Labels of every key any layout draws, for a key moved onto another panel.
+_KNOWN_LABELS: dict[str, str] = {
+    k: label for rows in (LAYOUT_KEYBOARD, LAYOUT_FULL, LAYOUT, [MOUSE_ROW])
+    for row in rows for k, label, _s in row if k is not None and label
+}
+
+
+def _panel_rows(name: object) -> list[list[tuple[Optional[str], str, float]]]:
+    base, keys, mouse = _parse_panel(name)
+    if keys is None:
+        rows = [list(row) for row in KEY_SETS[base]]
+    else:
+        # The layout's own keys keep their places, the ones left out leave a
+        # gap; keys from off the layout go on rows of their own, 7 to a row.
+        chosen = set(keys)
+        rows = [[(k, l, s) if k is None or k in chosen else (None, "", s) for k, l, s in row]
+                for row in KEY_SETS[base]]
+        rows = [row for row in rows if any(k is not None for k, _l, _s in row)]
+        on_layout = set(_layout_ids(base))
+        added = [k for k in keys if k not in on_layout]
+        for at in range(0, len(added), 7):
+            rows.append([(k, _KNOWN_LABELS.get(k, _extra_label(k)), 1) for k in added[at:at + 7]])
+    if mouse:
+        rows.append(list(MOUSE_ROW))
+    return rows
 
 
 def key_set_keys(name: object = DEFAULT_KEY_SET) -> frozenset[str]:
@@ -117,7 +229,41 @@ def key_set_keys(name: object = DEFAULT_KEY_SET) -> frozenset[str]:
                      for key, _label, _span in row if key is not None)
 
 
-LAYOUT_KEYS = frozenset(EVDEV_TO_KEY.values())
+def normalize_presets(raw: object) -> list[dict]:
+    """User key presets as {"name", "base", "keys"}: named, unique by name,
+    never named like a built-in, keys as panel ids."""
+    items = raw if isinstance(raw, (list, tuple)) else []
+    out: list[dict] = []
+    seen: set[str] = set()
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name", "")).strip()[:40]
+        if not name or name.lower() in seen or name.lower() in BUILTIN_PRESETS:
+            continue
+        base = str(item.get("base", "none")).strip().lower()
+        if base not in KEY_SETS:
+            base = "none"
+        out.append({"name": name, "base": base, "keys": normalize_preset_keys(item.get("keys"))})
+        seen.add(name.lower())
+    return out
+
+
+def preset_panel(preset: object, presets: Iterable[dict] = (), mouse: bool = False) -> str:
+    """The panel string for key preset *preset*: a built-in id or the name
+    of one of *presets*. An unknown one is the default."""
+    name = str(preset or "").strip()
+    if name.lower() in BUILTIN_PRESETS:
+        return panel_name(BUILTIN_PRESETS[name.lower()], None, mouse)
+    for item in presets:
+        if isinstance(item, dict) and str(item.get("name", "")).strip() == name:
+            return panel_name(item.get("base", "none"), item.get("keys") or [], mouse)
+    return panel_name(BUILTIN_PRESETS[DEFAULT_KEY_PRESET], None, mouse)
+
+
+# Every key id a built-in layout has, for settings that name keys (keys_hidden).
+LAYOUT_KEYS = frozenset(k for rows in KEY_SETS.values() for row in rows
+                        for k, _l, _s in row if k is not None) | MOUSE_KEYS
 
 # Keyboard layouts the panel can be labelled for. Key ids, and so the keys
 # saved beside clips and the keys taken off the panel, name the physical key
@@ -131,7 +277,7 @@ DEFAULT_KEY_LAYOUT = "qwerty"
 # A keys print A, Z and Q. The number row keeps 1 to 5, the names games and
 # players use for those keys.
 _LAYOUT_LABELS: dict[str, dict[str, str]] = {
-    "azerty": {"Q": "A", "W": "Z", "A": "Q", "Z": "W"},
+    "azerty": {"Q": "A", "W": "Z", "A": "Q", "Z": "W", "SEMICOLON": "M", "M": ","},
 }
 
 
@@ -170,6 +316,8 @@ class KeyRing:
         """Note one key event. Returns (layout key, now down) when what the
         layout shows changed, None otherwise."""
         key = EVDEV_TO_KEY.get(evdev_name)
+        if key is None and evdev_name.startswith("KEY_"):
+            key = evdev_name[4:]          # any other key, read only if it is on the panel
         if key is None or key in self.hidden or key not in self.allowed:
             return None
         now = time.monotonic() if at is None else at
@@ -278,7 +426,9 @@ def load_sidecar(slug: str) -> Optional[list[list]]:
     keys = data.get("keys") if isinstance(data, dict) else None
     if not isinstance(keys, list):
         return None
-    return [k for k in keys if isinstance(k, list) and len(k) == 3 and k[2] in LAYOUT_KEYS]
+    # Keys of the panel it was read for, which may include added ones.
+    known = LAYOUT_KEYS | key_set_keys(data.get("set"))
+    return [k for k in keys if isinstance(k, list) and len(k) == 3 and k[2] in known]
 
 
 def move_sidecar(old_slug: str, new_slug: str) -> None:
