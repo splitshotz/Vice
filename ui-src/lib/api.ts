@@ -141,8 +141,8 @@ export const api = {
   },
   moveKeyOverlay: (on: boolean) => post<{ok: boolean}>('/api/overlay/move', {on}),
   /** Show the overlay for `seconds` without turning it on, or stop early. */
-  previewKeyOverlay: (on: boolean, seconds: number) =>
-    post<{ok: boolean}>('/api/overlay/preview', {on, seconds}),
+  previewKeyOverlay: (on: boolean, seconds: number, overlay?: Record<string, unknown>) =>
+    post<{ok: boolean}>('/api/overlay/preview', {on, seconds, overlay}),
   /** Vice Flatpak only. Progress arrives as gsr_install WebSocket events. */
   installGsr: () => post<{ok: boolean; error?: string}>('/api/recorder/install-gsr'),
   highlights: async (slug: string) =>

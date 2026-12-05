@@ -1206,7 +1206,7 @@ class ShareServer:
         # Injected so Settings can put the keyboard overlay into move mode.
         self.key_overlay_move_cb: Optional[Callable[[bool], None]] = None
         # Settings' "Preview": (on, seconds) shows the overlay for a while.
-        self.key_overlay_preview_cb: Optional[Callable[[bool, float], Awaitable[None]]] = None
+        self.key_overlay_preview_cb: Optional[Callable[[bool, float, Optional[dict]], Awaitable[None]]] = None
         # Starts installing the GSR Flatpak (Vice Flatpak only); False when it cannot.
         self.install_gsr_cb: Optional[Callable[[], bool]] = None
 
@@ -1604,7 +1604,9 @@ class ShareServer:
             seconds = float(body.get("seconds", 30))
         except (TypeError, ValueError):
             seconds = 30.0
-        await self.key_overlay_preview_cb(bool(body.get("on")), seconds)
+        draft = body.get("overlay")
+        await self.key_overlay_preview_cb(bool(body.get("on")), seconds,
+                                          draft if isinstance(draft, dict) else None)
         return web.json_response({"ok": True})
 
     async def _broadcast_clip(self, slug: str, path: Path) -> None:
