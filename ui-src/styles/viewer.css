@@ -1187,6 +1187,15 @@ kbd {
   width: min(320px, 26%);
 }
 
+/* The full panel and the mouse row are wider than the compact one. */
+.key-overlay[data-wide] {
+  width: min(340px, 40%);
+}
+
+.viewer-stage[data-expanded] .key-overlay[data-wide] {
+  width: min(420px, 34%);
+}
+
 .key-overlay-row {
   display: grid;
   grid-template-columns: repeat(11, 1fr);

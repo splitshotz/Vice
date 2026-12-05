@@ -20,7 +20,7 @@ else:
 
 import tomli_w
 
-from .keys import DEFAULT_KEY_LAYOUT, KEY_LAYOUTS, LAYOUT_KEYS
+from .keys import DEFAULT_KEY_LAYOUT, DEFAULT_KEY_SET, KEY_LAYOUTS, KEY_SETS, LAYOUT_KEYS
 from .runtime import actual_home_dir, resolve_path
 
 CONFIG_DIR = actual_home_dir() / ".config" / "vice"
@@ -325,6 +325,16 @@ class OverlayConfig:
     # stay where they are and the same physical key lights up either way; only
     # what is printed on them changes.
     keys_layout: str = DEFAULT_KEY_LAYOUT
+    # Which panel: "compact" (1 to 5, Q to F, Tab, Shift, Ctrl, Space) or
+    # "full" (1 to 6, Q to B, Caps and Alt as well). Only the keys on the
+    # chosen panel are read, shown or kept with clips.
+    keys_set: str = DEFAULT_KEY_SET
+    # Add a row with the mouse buttons (left, middle, right, back, forward)
+    # under the panel. Mice are only opened while this is on.
+    keys_mouse: bool = False
+    # Read keys only while a recognised game has focus, the same detection
+    # that tags clips. Off reads them everywhere, as before.
+    keys_game_only: bool = False
 
 
 @dataclass
@@ -511,6 +521,13 @@ def normalize_overlay(cfg: "Config") -> None:
         log.warning("overlay.keys_layout=%r is unknown, using %s", ov.keys_layout, DEFAULT_KEY_LAYOUT)
         layout = DEFAULT_KEY_LAYOUT
     ov.keys_layout = layout
+    key_set = str(ov.keys_set or "").strip().lower()
+    if key_set not in KEY_SETS:  # a bare panel; the mouse row is keys_mouse
+        log.warning("overlay.keys_set=%r is unknown, using %s", ov.keys_set, DEFAULT_KEY_SET)
+        key_set = DEFAULT_KEY_SET
+    ov.keys_set = key_set
+    ov.keys_mouse = bool(ov.keys_mouse)
+    ov.keys_game_only = bool(ov.keys_game_only)
 
 
 DISCORD_SIZE_CHOICES = (20, 50, 500)

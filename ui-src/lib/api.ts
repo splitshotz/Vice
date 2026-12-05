@@ -129,9 +129,16 @@ export const api = {
       body: png,
     }),
 
-  /** [[from, to, key], ...] in seconds from the clip's start, or null. */
-  clipKeys: async (slug: string) =>
-    (await request<{keys: [number, number, string][] | null}>(`/api/clips/${enc(slug)}/keys`)).keys,
+  /**
+   * [[from, to, key], ...] in seconds from the clip's start, or null, and the
+   * panel they were read for ("compact", "full", either ending in "+mouse").
+   */
+  clipKeys: async (slug: string) => {
+    const res = await request<{keys: [number, number, string][] | null; set?: string}>(
+      `/api/clips/${enc(slug)}/keys`,
+    );
+    return {keys: res.keys, set: res.set ?? 'compact'};
+  },
   moveKeyOverlay: (on: boolean) => post<{ok: boolean}>('/api/overlay/move', {on}),
   /** Vice Flatpak only. Progress arrives as gsr_install WebSocket events. */
   installGsr: () => post<{ok: boolean; error?: string}>('/api/recorder/install-gsr'),

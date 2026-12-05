@@ -15,7 +15,7 @@ import os
 import time
 from typing import Callable, Iterable, Optional
 
-from .keys import DEFAULT_KEY_LAYOUT, normalize_key_layout
+from .keys import DEFAULT_KEY_LAYOUT, DEFAULT_KEY_SET, normalize_key_layout, normalize_key_set
 from .runtime import has_display, in_vice_flatpak
 
 log = logging.getLogger(__name__)
@@ -38,6 +38,7 @@ class KeyOverlayHost:
         self._accent = ""
         self._hidden: list[str] = []
         self._layout = DEFAULT_KEY_LAYOUT
+        self._key_set = DEFAULT_KEY_SET
         self._moving = False
         self._starts: list[float] = []
         self.error: Optional[str] = None
@@ -52,12 +53,14 @@ class KeyOverlayHost:
         return {"running": self.running, "error": self.error, "moving": self._moving}
 
     async def sync(self, enabled: bool, place: dict, accent: str, hidden: Iterable[str] = (),
-                   layout: str = DEFAULT_KEY_LAYOUT) -> None:
+                   layout: str = DEFAULT_KEY_LAYOUT, key_set: str = DEFAULT_KEY_SET) -> None:
         """Bring the overlay in line with the settings."""
         self._wanted = enabled
         layout = normalize_key_layout(layout)
-        changed_layout = layout != self._layout
+        key_set = normalize_key_set(key_set)
+        changed_layout = layout != self._layout or key_set != self._key_set
         self._layout = layout
+        self._key_set = key_set
         changed_place = place != self._place
         changed_accent = accent != self._accent
         changed_hidden = sorted(hidden) != self._hidden
@@ -76,7 +79,14 @@ class KeyOverlayHost:
         if changed_hidden:
             self._send({"t": "hide", "keys": self._hidden})
         if changed_layout:
-            self._send({"t": "layout", "name": self._layout})
+            self._send(self._layout_message())
+
+    def _layout_message(self) -> dict:
+        message = {"t": "layout", "name": self._layout}
+        if self._key_set != DEFAULT_KEY_SET:
+            # Only a larger panel needs saying; the overlay starts compact.
+            message["set"] = self._key_set
+        return message
 
     def key(self, key: str, down: bool) -> None:
         if self.running:
@@ -123,9 +133,9 @@ class KeyOverlayHost:
         self._send({"t": "place", **self._place})
         if self._hidden:
             self._send({"t": "hide", "keys": self._hidden})
-        if self._layout != DEFAULT_KEY_LAYOUT:
+        if self._layout != DEFAULT_KEY_LAYOUT or self._key_set != DEFAULT_KEY_SET:
             # The overlay starts on the default, so only a choice needs saying.
-            self._send({"t": "layout", "name": self._layout})
+            self._send(self._layout_message())
         self._reader = asyncio.create_task(self._read(self._proc))
         self._on_state()
 

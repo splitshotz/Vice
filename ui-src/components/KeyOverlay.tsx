@@ -1,7 +1,7 @@
 import {useEffect, useRef, type RefObject} from 'react';
 
 import {t} from '../lib/i18n';
-import {keyLayoutRows, keysAt, type KeyInterval} from '../lib/keyLayout';
+import {keyLayoutColumns, keyLayoutRows, keysAt, type KeyInterval} from '../lib/keyLayout';
 import {useStore} from '../state/store';
 
 /**
@@ -14,9 +14,12 @@ import {useStore} from '../state/store';
 export function KeyOverlay({
   video,
   intervals,
+  keySet,
 }: {
   video: RefObject<HTMLVideoElement | null>;
   intervals: KeyInterval[];
+  /** The panel the clip's keys were read for. Compact when unset. */
+  keySet?: string;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const {state} = useStore();
@@ -42,10 +45,17 @@ export function KeyOverlay({
     return () => cancelAnimationFrame(frame);
   }, [video, intervals]);
 
+  const rows = keyLayoutRows(layout, keySet);
+  const columns = keyLayoutColumns(rows);
   return (
-    <div className="key-overlay" ref={root} aria-label={t('viewer.keysAria')} role="img">
-      {keyLayoutRows(layout).map((row, r) => (
-        <div className="key-overlay-row" key={r}>
+    <div
+      className="key-overlay"
+      ref={root}
+      aria-label={t('viewer.keysAria')}
+      role="img"
+      data-wide={columns > 11 ? '' : undefined}>
+      {rows.map((row, r) => (
+        <div className="key-overlay-row" key={r} style={{gridTemplateColumns: `repeat(${columns}, 1fr)`}}>
           {row.map(([id, label, span], k) =>
             id === null || hidden.includes(id) ? (
               <span key={k} style={{gridColumn: `span ${span * 2}`}} />

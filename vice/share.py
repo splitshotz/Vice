@@ -574,16 +574,21 @@ def _key_burn_for(project: dict, sources: dict, work: Path, accent: str,
     """The keyboard panel for an export, or None when no clip in it has keys
     or the panel cannot be drawn here."""
     intervals = {}
+    key_set = keystore.DEFAULT_KEY_SET
     for cid in sources:
         kept = keystore.load_sidecar(cid)
         if kept is not None:
             intervals[cid] = kept
+            # One panel for the whole export: the larger one when any clip in
+            # it was read for it, so none of its keys are left off.
+            if keystore.load_sidecar_set(cid) != keystore.DEFAULT_KEY_SET:
+                key_set = keystore.load_sidecar_set(cid)
     if not intervals:
         return None
     _, height, _ = canvas_for(project, sources)
     try:
         from .key_overlay import render_burn_assets
-        assets = render_burn_assets(work, accent, max(0.5, height / 1080), hidden, layout)
+        assets = render_burn_assets(work, accent, max(0.5, height / 1080), hidden, layout, key_set)
     except Exception as exc:  # pycairo missing, or a drawing failure
         log.warning("Exporting without the keyboard panel: %s", exc)
         return None
@@ -1565,7 +1570,8 @@ class ShareServer:
         slug = req.match_info["slug"]
         if slug not in self._clips:
             raise web.HTTPNotFound()
-        return web.json_response({"keys": keystore.load_sidecar(slug)})
+        return web.json_response({"keys": keystore.load_sidecar(slug),
+                                  "set": keystore.load_sidecar_set(slug)})
 
     async def _api_install_gsr(self, _: web.Request) -> web.Response:
         """Install the gpu-screen-recorder Flatpak. Progress arrives as
@@ -2191,17 +2197,18 @@ class ShareServer:
                 {"ok": False, "error": err or problem or "trim failed"})
 
         kept_keys = keystore.load_sidecar(slug)
+        kept_set = keystore.load_sidecar_set(slug)
         if as_copy:
             target = _trimmed_copy_path(path)
             tmp.replace(target)
             if kept_keys is not None:
-                keystore.save_sidecar(target.stem, keystore.cut_intervals(kept_keys, start, end))
+                keystore.save_sidecar(target.stem, keystore.cut_intervals(kept_keys, start, end), kept_set)
             self.add_clip(target, self._clip_game(slug), session=slug in self._clip_games)
             return web.json_response({"ok": True, "slug": target.stem, "copy": True})
 
         tmp.replace(path)
         if kept_keys is not None:
-            keystore.save_sidecar(slug, keystore.cut_intervals(kept_keys, start, end))
+            keystore.save_sidecar(slug, keystore.cut_intervals(kept_keys, start, end), kept_set)
         # Clear cached thumbnail and metadata so they regenerate on next access
         _purge_slug_thumbs(slug)
         _purge_slug_proxies(slug)

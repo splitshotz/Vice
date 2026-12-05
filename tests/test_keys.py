@@ -513,3 +513,100 @@ class HiddenKeysTests(unittest.TestCase):
 
 
 
+
+
+class KeySetTests(_KeysDir):
+    """The full panel and the mouse row (#258): options, off by default."""
+
+    def test_defaults_are_the_panel_vice_always_had(self):
+        from vice.config import Config
+        ov = Config().overlay
+        self.assertEqual((ov.keys_set, ov.keys_mouse, ov.keys_game_only), ("compact", False, False))
+        self.assertEqual(keys.panel_name(ov.keys_set, ov.keys_mouse), "compact")
+        self.assertEqual(keys.layout_rows("qwerty", "compact"), keys.LAYOUT)
+
+    def test_the_compact_ring_still_ignores_keys_only_the_full_panel_has(self):
+        ring = keys.KeyRing(60)
+        for name in ("KEY_G", "KEY_Z", "KEY_LEFTALT", "BTN_LEFT"):
+            self.assertIsNone(ring.record(name, True, at=1.0))
+        self.assertEqual(ring.intervals(0, 10), [])
+
+    def test_the_full_panel_reads_its_keys_and_the_mouse_only_when_asked(self):
+        ring = keys.KeyRing(60, "full")
+        self.assertEqual(ring.record("KEY_G", True, at=1.0), ("G", True))
+        self.assertEqual(ring.record("KEY_RIGHTALT", True, at=1.0), ("ALT", True))
+        self.assertIsNone(ring.record("BTN_LEFT", True, at=1.0))
+        ring.use_key_set(keys.panel_name("full", True))
+        self.assertEqual(ring.record("BTN_LEFT", True, at=2.0), ("MOUSE_LEFT", True))
+        self.assertEqual(ring.record("BTN_SIDE", True, at=2.0), ("MOUSE_BACK", True))
+        # Chat letters off every panel are still never kept.
+        self.assertIsNone(ring.record("KEY_P", True, at=2.0))
+
+    def test_switching_back_to_compact_forgets_the_extra_keys(self):
+        ring = keys.KeyRing(60, "full+mouse")
+        ring.record("KEY_W", True, at=1.0)
+        ring.record("KEY_W", False, at=2.0)
+        ring.record("KEY_G", True, at=1.0)
+        ring.record("KEY_G", False, at=2.0)
+        ring.use_key_set("compact")
+        self.assertEqual(ring.intervals(0, 10), [[1.0, 2.0, "W"]])
+
+    def test_release_all_ends_what_is_held(self):
+        ring = keys.KeyRing(60)
+        ring.record("KEY_W", True, at=1.0)
+        ring.record("KEY_LEFTSHIFT", True, at=1.5)
+        self.assertEqual(sorted(ring.release_all(at=3.0)), [("SHIFT", False), ("W", False)])
+        self.assertEqual(ring.intervals(0, 10), [[1.0, 3.0, "W"], [1.5, 3.0, "SHIFT"]])
+        self.assertEqual(ring.release_all(at=4.0), [])
+
+    def test_unknown_panels_fall_back_to_compact(self):
+        for bad in (None, "", "huge", "huge+mouse", 7):
+            self.assertEqual(keys.normalize_key_set(bad), "compact")
+        self.assertEqual(keys.normalize_key_set("FULL+mouse"), "full+mouse")
+
+    def test_the_sidecar_remembers_its_panel_and_old_ones_read_compact(self):
+        keys.save_sidecar("a", [[0.0, 1.0, "G"]], "full+mouse")
+        self.assertEqual(keys.load_sidecar_set("a"), "full+mouse")
+        self.assertEqual(keys.load_sidecar("a"), [[0.0, 1.0, "G"]])
+        keys.save_sidecar("b", [[0.0, 1.0, "W"]])
+        self.assertNotIn('"set"', keys.sidecar_path("b").read_text())
+        self.assertEqual(keys.load_sidecar_set("b"), "compact")
+        self.assertEqual(keys.load_sidecar_set("missing"), "compact")
+
+    def test_normalize_overlay_repairs_bad_values(self):
+        from vice.config import Config, normalize_overlay
+        cfg = Config()
+        cfg.overlay.keys_set, cfg.overlay.keys_mouse, cfg.overlay.keys_game_only = "huge", 1, 0
+        normalize_overlay(cfg)
+        self.assertEqual((cfg.overlay.keys_set, cfg.overlay.keys_mouse, cfg.overlay.keys_game_only),
+                         ("compact", True, False))
+
+    def test_the_full_panel_draws_wider_and_the_compact_one_did_not_move(self):
+        try:
+            from vice import key_overlay
+        except ImportError:
+            self.skipTest("overlay module not importable")
+        compact = key_overlay.panel_size(1.0)
+        self.assertEqual(key_overlay.panel_size(1.0, "compact"), compact)
+        wide = key_overlay.panel_size(1.0, "full+mouse")
+        self.assertGreater(wide[0], compact[0])
+        self.assertGreater(wide[1], compact[1])
+        # Every key fits inside the panel.
+        for _k, _l, x, y, w, h in key_overlay.key_rects(1.0, (), "qwerty", "full+mouse"):
+            self.assertLessEqual(x + w, wide[0])
+            self.assertLessEqual(y + h, wide[1])
+
+    def test_the_panels_match_the_web_ui(self):
+        """ui-src/lib/keyLayout.ts draws the same panels in the viewer."""
+        import re
+        root = Path(__file__).resolve().parents[1]
+        ts = (root / "ui-src" / "lib" / "keyLayout.ts").read_text()
+
+        def ts_rows(name):
+            block = re.search(rf"export const {name}[^=]*= \[(.*?)\n\];", ts, re.S).group(1)
+            return [(None if k == "null" else k.strip("'"), l, float(w))
+                    for k, l, w in re.findall(r"\[(null|'\w+'), '(.*?)', ([\d.]+)\]", block)]
+
+        flat = lambda rows: [(k, l, float(w)) for row in rows for k, l, w in row]
+        self.assertEqual(ts_rows("KEY_LAYOUT_FULL"), flat(keys.LAYOUT_FULL))
+        self.assertEqual(ts_rows("MOUSE_ROW"), [(k, l, float(w)) for k, l, w in keys.MOUSE_ROW])

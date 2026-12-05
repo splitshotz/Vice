@@ -32,7 +32,8 @@ import traceback
 from importlib.resources import files as _pkg_files
 from typing import Collection
 
-from .keys import DEFAULT_KEY_LAYOUT, LAYOUT, layout_rows, normalize_key_layout
+from .keys import (DEFAULT_KEY_LAYOUT, DEFAULT_KEY_SET, layout_rows,
+                   normalize_key_layout, normalize_key_set)
 
 PRESETS = ("bottom-left", "bottom-right", "top-left", "top-right", "bottom-center")
 EDGE = 32
@@ -70,11 +71,25 @@ def _rgb(hex_colour: str, alpha: float = 1.0) -> tuple[float, float, float, floa
     return r, g, b, alpha
 
 
-def panel_size(scale: float) -> tuple[int, int]:
+def panel_size(scale: float, key_set: str = DEFAULT_KEY_SET) -> tuple[int, int]:
     unit, gap, pad = UNIT * scale, GAP * scale, PAD * scale
-    width = 5.5 * unit + 4 * gap + 2 * pad
-    height = len(LAYOUT) * unit + (len(LAYOUT) - 1) * gap + 2 * pad
+    rows = layout_rows(DEFAULT_KEY_LAYOUT, key_set)
+    if normalize_key_set(key_set) == DEFAULT_KEY_SET:
+        width = 5.5 * unit + 4 * gap + 2 * pad
+    else:
+        # Wide enough for the longest row, with key_rects' own spacing.
+        width = max(_row_extent(row, unit, gap) for row in rows) + 2 * pad
+    height = len(rows) * unit + (len(rows) - 1) * gap + 2 * pad
     return math.ceil(width), math.ceil(height)
+
+
+def _key_width(span: float, unit: float, gap: float) -> float:
+    return span * unit + (span - 1) * gap if span >= 1 else span * unit
+
+
+def _row_extent(row, unit: float, gap: float) -> float:
+    """Where the last key of *row* ends, from the panel's inner edge."""
+    return sum(_key_width(span, unit, gap) for _k, _l, span in row) + (len(row) - 1) * gap
 
 
 def _rounded(cr, x: float, y: float, w: float, h: float, r: float) -> None:
@@ -91,16 +106,17 @@ def _mix(a: tuple, b: tuple, t: float) -> tuple:
     return tuple(x + (y - x) * t for x, y in zip(a, b))
 
 
-def key_rects(scale: float, hidden: Collection[str] = (), layout: str = DEFAULT_KEY_LAYOUT):
+def key_rects(scale: float, hidden: Collection[str] = (), layout: str = DEFAULT_KEY_LAYOUT,
+              key_set: str = DEFAULT_KEY_SET):
     """(key, label, x, y, w, h) for every key on the panel, labelled for
     keyboard *layout*. A key taken off it leaves its space, so the rest stay
     where the hand expects them (#258)."""
     unit, gap, pad = UNIT * scale, GAP * scale, PAD * scale
     y = pad
-    for row in layout_rows(layout):
+    for row in layout_rows(layout, key_set):
         x = pad
         for key, label, span in row:
-            w = span * unit + (span - 1) * gap if span >= 1 else span * unit
+            w = _key_width(span, unit, gap)
             if key is not None and key not in hidden:
                 yield key, label, x, y, w, unit
             x += w + gap
@@ -134,7 +150,8 @@ def _draw_cap(cr, scheme: dict, scale: float, label: str,
 
 
 def draw(cr, scheme: dict, scale: float, pressed: dict[str, float], moving: bool = False,
-         hidden: Collection[str] = (), layout: str = DEFAULT_KEY_LAYOUT) -> None:
+         hidden: Collection[str] = (), layout: str = DEFAULT_KEY_LAYOUT,
+         key_set: str = DEFAULT_KEY_SET) -> None:
     """Paint the panel. *pressed* maps a key to how far into its press it is,
     0 to 1. *layout* picks the labels, QWERTY or AZERTY.
 
@@ -144,7 +161,7 @@ def draw(cr, scheme: dict, scale: float, pressed: dict[str, float], moving: bool
     """
     import cairo
 
-    width, height = panel_size(scale)
+    width, height = panel_size(scale, key_set)
     cr.set_operator(cairo.OPERATOR_SOURCE)
     cr.set_source_rgba(0, 0, 0, 0)
     cr.paint()
@@ -159,12 +176,12 @@ def draw(cr, scheme: dict, scale: float, pressed: dict[str, float], moving: bool
         cr.stroke()
     else:
         cr.new_path()
-    for key, label, x, y, w, h in key_rects(scale, hidden, layout):
+    for key, label, x, y, w, h in key_rects(scale, hidden, layout, key_set):
         _draw_cap(cr, scheme, scale, label, x, y, w, h, pressed.get(key, 0.0))
 
 
 def render_burn_assets(out_dir, accent: str, scale: float, hidden: Collection[str] = (),
-                       layout: str = DEFAULT_KEY_LAYOUT) -> dict:
+                       layout: str = DEFAULT_KEY_LAYOUT, key_set: str = DEFAULT_KEY_SET) -> dict:
     """PNGs for burning the panel into an export: the idle panel, and each
     key held, cut to its own box so ffmpeg can lay it over the panel.
 
@@ -177,13 +194,13 @@ def render_burn_assets(out_dir, accent: str, scale: float, hidden: Collection[st
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     scheme = ramp_for(accent)
-    width, height = panel_size(scale)
+    width, height = panel_size(scale, key_set)
     surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
-    draw(cairo.Context(surface), scheme, scale, {}, hidden=hidden, layout=layout)
+    draw(cairo.Context(surface), scheme, scale, {}, hidden=hidden, layout=layout, key_set=key_set)
     panel = out / "panel.png"
     surface.write_to_png(str(panel))
     keys = {}
-    for key, label, x, y, w, h in key_rects(scale, hidden, layout):
+    for key, label, x, y, w, h in key_rects(scale, hidden, layout, key_set):
         x0, y0 = math.floor(x), math.floor(y)
         cap = cairo.ImageSurface(cairo.FORMAT_ARGB32, math.ceil(x + w) - x0, math.ceil(y + h) - y0)
         cr = cairo.Context(cap)
@@ -213,6 +230,7 @@ class Overlay:
         self.drag_from: tuple[float, float] | None = None
         self.hidden: frozenset[str] = frozenset()
         self.layout = DEFAULT_KEY_LAYOUT
+        self.key_set = DEFAULT_KEY_SET
         self.down: dict[str, bool] = {}
         self.progress: dict[str, float] = {}
         self.last_tick = time.monotonic()
@@ -321,6 +339,11 @@ class Overlay:
             self._place()
         elif kind == "layout":
             self.layout = normalize_key_layout(message.get("name"))
+            key_set = normalize_key_set(message.get("set"))
+            if key_set != self.key_set:
+                self.key_set = key_set
+                self._resize()
+                self._place()
             self.area.queue_draw()
         elif kind == "hide":
             self.hidden = frozenset(str(k) for k in message.get("keys", ()))
@@ -333,7 +356,7 @@ class Overlay:
     # ── geometry ──────────────────────────────────────────────────────────
 
     def _resize(self) -> None:
-        width, height = panel_size(self.scale)
+        width, height = panel_size(self.scale, self.key_set)
         self.area.set_size_request(width, height)
         self.win.resize(width, height)
 
@@ -347,7 +370,7 @@ class Overlay:
     def _preset_xy(self) -> tuple[int, int]:
         """Top-left of the panel for the current preset, on its monitor."""
         geo = self._monitor_geometry()
-        width, height = panel_size(self.scale)
+        width, height = panel_size(self.scale, self.key_set)
         if self.position == "custom":
             return self.custom
         x = EDGE if "left" in self.position else geo.width - width - EDGE
@@ -389,7 +412,7 @@ class Overlay:
         if window is None:
             return
         if self.moving:
-            width, height = panel_size(self.scale)
+            width, height = panel_size(self.scale, self.key_set)
             region = cairo.Region(cairo.RectangleInt(0, 0, width, height))
         else:
             region = cairo.Region()
@@ -409,7 +432,7 @@ class Overlay:
         if not self.moving or self.drag_from is None:
             return False
         geo = self._monitor_geometry()
-        width, height = panel_size(self.scale)
+        width, height = panel_size(self.scale, self.key_set)
         if self.layer:
             # Surface coordinates: after each margin change the surface sits
             # under the pointer again, so the offset from the grab point is
@@ -459,7 +482,7 @@ class Overlay:
 
     def _on_draw(self, _widget, cr) -> bool:
         eased = {k: 1 - (1 - v) ** 3 for k, v in self.progress.items() if v > 0}
-        draw(cr, self.scheme, self.scale, eased, self.moving, self.hidden, self.layout)
+        draw(cr, self.scheme, self.scale, eased, self.moving, self.hidden, self.layout, self.key_set)
         return True
 
 

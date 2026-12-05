@@ -1,6 +1,6 @@
 import {formatLengthLong} from './format';
 import {t} from './i18n';
-import {normalizeKeyLayout} from './keyLayout';
+import {normalizeKeyLayout, normalizeKeySet} from './keyLayout';
 import type {Config} from './types';
 
 /**
@@ -60,6 +60,9 @@ export interface Draft {
   keyOverlayInClips: boolean;
   keyOverlayHidden: string[];
   keyOverlayLayout: string;
+  keyOverlaySet: string;
+  keyOverlayMouse: boolean;
+  keyOverlayGameOnly: boolean;
   clipPresets: ClipPreset[];
   hotkeyBlocklist: string;
 
@@ -185,6 +188,9 @@ export function draftFromConfig(config: Config): Draft {
     keyOverlayInClips: Boolean(ov.keys_in_clips),
     keyOverlayHidden: Array.isArray(ov.keys_hidden) ? ov.keys_hidden.map(String) : [],
     keyOverlayLayout: normalizeKeyLayout(ov.keys_layout),
+    keyOverlaySet: normalizeKeySet(ov.keys_set),
+    keyOverlayMouse: Boolean(ov.keys_mouse),
+    keyOverlayGameOnly: Boolean(ov.keys_game_only),
     clipPresets: (Array.isArray(h.clip_presets) ? h.clip_presets : []).map(raw => {
       const preset = (raw ?? {}) as Record<string, unknown>;
       return {uid: nextUid(), key: str(preset.key, ''), duration: num(preset.duration, 60)};
@@ -304,6 +310,9 @@ export function patchFromDraft(draft: Draft): Record<string, Record<string, unkn
       keys_in_clips: draft.keyOverlayInClips,
       keys_hidden: draft.keyOverlayHidden,
       keys_layout: draft.keyOverlayLayout,
+      keys_set: draft.keyOverlaySet,
+      keys_mouse: draft.keyOverlayMouse,
+      keys_game_only: draft.keyOverlayGameOnly,
     },
     updates: {check_on_start: draft.checkForUpdates},
     notifications: {

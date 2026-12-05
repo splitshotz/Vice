@@ -48,7 +48,8 @@ from .config import (
     save as save_config,
 )
 from .hotkey import HotkeyListener, can_access_hotkeys, list_available_keys
-from .keys import KeyRing, save_sidecar as save_key_sidecar
+from .keys import (MOUSE_KEYS, KeyRing, key_set_keys, panel_name as key_panel_name,
+                   save_sidecar as save_key_sidecar)
 from .media import cleanup_temp_files, probe_media
 from .overlay_host import KeyOverlayHost
 from .platform_info import detect_platform
@@ -185,6 +186,10 @@ FOLLOW_MOUSE_INTERVAL = 2.0
 # just means the previous target keeps recording a bit longer, not a visible
 # glitch.
 WINDOW_CAPTURE_INTERVAL = 5.0
+# How often the overlay checks whether a game has focus, when it reads keys
+# only in games. A key pressed in the second after alt-tabbing out can still
+# be read; that is the trade against asking the compositor many times a second.
+KEY_FOCUS_INTERVAL = 1.0
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -200,6 +205,10 @@ class ViceDaemon:
         # Keyboard visualiser (#209): the ring holds the overlay's keys for
         # clips, the host runs the on-screen panel. Both idle until enabled.
         self.key_ring: Optional[KeyRing] = None
+        # With overlay.keys_game_only, whether a recognised game has focus,
+        # kept by _key_focus_loop. Keys are dropped while it is False.
+        self._key_game_focused = False
+        self._key_focus_task: Optional[asyncio.Task] = None
         self.key_overlay = KeyOverlayHost(self._on_key_overlay_moved, self._on_key_overlay_state)
         self.voice = VoiceListener(on_trigger=self._handle_clip_hotkey)
         self.hotkeys_available = can_access_hotkeys()
@@ -1424,6 +1433,8 @@ class ViceDaemon:
     def _on_key_event(self, evdev_name: str, down: bool) -> None:
         if self.key_ring is None:
             return
+        if self.cfg.overlay.keys_game_only and not self._key_game_focused:
+            return
         change = self.key_ring.record(evdev_name, down)
         if change is not None:
             self.key_overlay.key(*change)
@@ -1434,15 +1445,65 @@ class ViceDaemon:
             # Long enough to cover a clip cut from the end of the buffer.
             horizon = float(self.cfg.recording.buffer_duration) + 10 if ov.keys_in_clips else 0.0
             if self.key_ring is None:
-                self.key_ring = KeyRing(horizon)
+                self.key_ring = KeyRing(horizon, self._key_panel())
+            else:
+                self.key_ring.use_key_set(self._key_panel())
             self.key_ring.horizon = horizon
             self.key_ring.hide(ov.keys_hidden)
         else:
             self.key_ring = None
+        reading = self.key_ring is not None
+        # Mice are only opened while the panel has a mouse button left on it.
+        self.hotkeys.set_watch_mice(
+            reading and bool((key_set_keys(self._key_panel()) & MOUSE_KEYS) - set(ov.keys_hidden)))
+        self._sync_key_focus_loop(reading and ov.keys_game_only)
         place = {"position": ov.keys_position, "x": ov.keys_x, "y": ov.keys_y,
                  "scale": ov.keys_scale}
         await self.key_overlay.sync(ov.keys, place, self.cfg.sharing.embed_color, ov.keys_hidden,
-                                    ov.keys_layout)
+                                    ov.keys_layout, self._key_panel())
+
+    def _key_panel(self) -> str:
+        ov = self.cfg.overlay
+        return key_panel_name(ov.keys_set, ov.keys_mouse)
+
+    def _sync_key_focus_loop(self, wanted: bool) -> None:
+        task = getattr(self, "_key_focus_task", None)
+        running = task is not None and not task.done()
+        if wanted and not running:
+            self._key_game_focused = False
+            self._key_focus_task = asyncio.create_task(self._key_focus_loop())
+        elif not wanted and running:
+            task.cancel()
+            self._key_focus_task = None
+
+    async def _key_focus_loop(self) -> None:
+        """Keep _key_game_focused current for overlay.keys_game_only.
+
+        Uses the focused window only, never the visible-window scan clip
+        tagging falls back to: a game merely open behind the browser must
+        not turn reading on."""
+        from .active_window import get_active_window
+
+        try:
+            while True:
+                try:
+                    # Matching reads Steam manifests, so it runs off the loop too.
+                    focused = await asyncio.to_thread(
+                        lambda: bool(win := get_active_window()) and self._match_game(win) is not None)
+                except Exception:
+                    log.debug("Focus check for the key overlay failed", exc_info=True)
+                    focused = False
+                if focused != self._key_game_focused:
+                    self._key_game_focused = focused
+                    log.info("Key overlay %s reading keys: game %s",
+                             "started" if focused else "stopped",
+                             "focused" if focused else "not focused")
+                    if not focused and self.key_ring is not None:
+                        for change in self.key_ring.release_all():
+                            self.key_overlay.key(*change)
+                await asyncio.sleep(KEY_FOCUS_INTERVAL)
+        except asyncio.CancelledError:
+            pass
 
     async def _toggle_key_overlay(self) -> None:
         self.cfg.overlay.keys = not self.cfg.overlay.keys
@@ -1482,7 +1543,8 @@ class ViceDaemon:
             if duration <= 0:
                 return
             intervals = ring.intervals(end - duration, end)
-            await asyncio.to_thread(save_key_sidecar, path.stem, intervals)
+            await asyncio.to_thread(save_key_sidecar, path.stem, intervals,
+                                    self._key_panel())
         except Exception:
             log.exception("Could not keep the keys for %s", path.name)
             return
@@ -1615,6 +1677,7 @@ class ViceDaemon:
             except (asyncio.CancelledError, Exception):
                 pass
         await self._clear_discord_presence()
+        self._sync_key_focus_loop(False)
 
         server.close()
 
