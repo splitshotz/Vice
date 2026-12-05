@@ -952,7 +952,8 @@ select option {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  width: min(300px, 100%);
+  /* --cols: the panel's width in half keys; 11 gives the standard 300 px. */
+  width: min(calc(var(--cols, 11) * 27px), 100%);
 }
 
 .key-picker-row {

@@ -687,3 +687,16 @@ class KeyPresetTests(_KeysDir):
         self.assertEqual(ts_rows("MOUSE_ROW"), [(k, l, float(w)) for k, l, w in keys.MOUSE_ROW])
         builtin = re.search(r"BUILTIN_PRESETS[^=]*= \{(.*?)\};", ts, re.S).group(1)
         self.assertEqual(dict(re.findall(r"(\w+): '(\w+)'", builtin)), keys.BUILTIN_PRESETS)
+
+
+class PresetHiddenKeysTests(unittest.TestCase):
+    def test_only_mouse_buttons_can_be_hidden_from_an_own_preset(self):
+        from vice.config import Config
+        from vice.main import ViceDaemon
+        daemon = ViceDaemon.__new__(ViceDaemon)
+        daemon.cfg = Config()
+        daemon.cfg.overlay.keys_hidden = ["W", "MOUSE_BACK"]
+        self.assertEqual(daemon._key_hidden(), ["W", "MOUSE_BACK"])
+        daemon.cfg.overlay.key_presets = [{"name": "Mine", "base": "full", "keys": ["W", "I"]}]
+        daemon.cfg.overlay.keys_preset = "Mine"
+        self.assertEqual(daemon._key_hidden(), ["MOUSE_BACK"])

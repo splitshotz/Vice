@@ -1173,7 +1173,9 @@ kbd {
   left: 16px;
   bottom: 16px;
   z-index: 2;
-  width: min(260px, 32%);
+  /* --cols is the panel's width in half keys (11 for the standard one), so a
+     bigger preset gets room instead of squeezing its keys. */
+  width: min(calc(var(--cols, 11) * 24px), 32%);
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -1184,16 +1186,16 @@ kbd {
 }
 
 .viewer-stage[data-expanded] .key-overlay {
-  width: min(320px, 26%);
+  width: min(calc(var(--cols, 11) * 29px), 26%);
 }
 
-/* The full panel and the mouse row are wider than the compact one. */
+/* Wider presets may take more of the picture before their keys get small. */
 .key-overlay[data-wide] {
-  width: min(340px, 40%);
+  width: min(calc(var(--cols, 11) * 24px), 60%);
 }
 
 .viewer-stage[data-expanded] .key-overlay[data-wide] {
-  width: min(420px, 34%);
+  width: min(calc(var(--cols, 11) * 29px), 50%);
 }
 
 .key-overlay-row {

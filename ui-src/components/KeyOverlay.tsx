@@ -1,4 +1,4 @@
-import {useEffect, useRef, type RefObject} from 'react';
+import {useEffect, useRef, type CSSProperties, type RefObject} from 'react';
 
 import {t} from '../lib/i18n';
 import {keyLayoutColumns, keyLayoutRows, keysAt, type KeyInterval} from '../lib/keyLayout';
@@ -53,6 +53,7 @@ export function KeyOverlay({
       ref={root}
       aria-label={t('viewer.keysAria')}
       role="img"
+      style={{'--cols': columns} as CSSProperties}
       data-wide={columns > 11 ? '' : undefined}>
       {rows.map((row, r) => (
         <div className="key-overlay-row" key={r} style={{gridTemplateColumns: `repeat(${columns}, 1fr)`}}>

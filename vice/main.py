@@ -1467,10 +1467,12 @@ class ViceDaemon:
         return key_preset_panel(ov.keys_preset, ov.key_presets, ov.keys_mouse)
 
     def _key_hidden(self) -> list[str]:
-        """Keys taken off a built-in panel. A user preset is its own list of
-        keys, so nothing is hidden from it."""
+        """Keys taken off the panel. A user preset is its own list of keys, so
+        only the mouse row, which is not part of it, can be hidden from it."""
         ov = self.cfg.overlay
-        return list(ov.keys_hidden) if ov.keys_preset in BUILTIN_KEY_PRESETS else []
+        if ov.keys_preset in BUILTIN_KEY_PRESETS:
+            return list(ov.keys_hidden)
+        return [k for k in ov.keys_hidden if k in MOUSE_KEYS]
 
     def _sync_key_focus_loop(self, wanted: bool) -> None:
         task = getattr(self, "_key_focus_task", None)

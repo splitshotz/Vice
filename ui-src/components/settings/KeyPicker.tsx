@@ -1,3 +1,5 @@
+import type {CSSProperties} from 'react';
+
 import {t} from '../../lib/i18n';
 import {keyLayoutColumns, keyLayoutRows} from '../../lib/keyLayout';
 
@@ -26,7 +28,11 @@ export function KeyPicker({
   const allKeys = rows.flat().flatMap(([id]) => (id ? [id] : []));
   const lastOne = allKeys.filter(id => !hidden.includes(id)).length <= 1;
   return (
-    <div className="key-picker" role="group" aria-label={t('settings.keyOverlayKeys')}>
+    <div
+      className="key-picker"
+      role="group"
+      aria-label={t('settings.keyOverlayKeys')}
+      style={{'--cols': columns} as CSSProperties}>
       {rows.map((row, r) => (
         <div className="key-picker-row" key={r} style={{gridTemplateColumns: `repeat(${columns}, 1fr)`}}>
           {row.map(([id, label, span], k) => {

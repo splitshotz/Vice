@@ -2870,7 +2870,8 @@ class ShareServer:
             key_burn = await asyncio.to_thread(
                 _key_burn_for, project, sources, work / "keys", accent,
                 (self.cfg.overlay.keys_hidden
-                 if self.cfg.overlay.keys_preset in keystore.BUILTIN_PRESETS else []),
+                 if self.cfg.overlay.keys_preset in keystore.BUILTIN_PRESETS
+                 else [k for k in self.cfg.overlay.keys_hidden if k in keystore.MOUSE_KEYS]),
                 self.cfg.overlay.keys_layout)
         try:
             cmd = build_export_cmd(project, sources, tmp,

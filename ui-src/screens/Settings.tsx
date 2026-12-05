@@ -1284,12 +1284,28 @@ export function Settings() {
                 : null
             }>
             <KeyPicker
-              hidden={ownPreset ? [] : draft.keyOverlayHidden}
+              hidden={
+                // A preset of your own is its own list of keys; only the mouse
+                // row, which is not part of it, is switched key by key.
+                ownPreset ? draft.keyOverlayHidden.filter(k => k.startsWith('MOUSE_')) : draft.keyOverlayHidden
+              }
               layout={draft.keyOverlayLayout}
               keySet={keyPanel}
               onRemove={
                 ownPreset
                   ? id => {
+                      if (id.startsWith('MOUSE_')) {
+                        const keyOverlayHidden = draft.keyOverlayHidden.includes(id)
+                          ? draft.keyOverlayHidden.filter(k => k !== id)
+                          : [...draft.keyOverlayHidden, id];
+                        update({keyOverlayHidden});
+                        void persistNow(
+                          {overlay: {keys_hidden: keyOverlayHidden}},
+                          () => undefined,
+                          t('settings.errSaveOverlay'),
+                        );
+                        return;
+                      }
                       const keyOverlayPresets = draft.keyOverlayPresets.map(p =>
                         p === ownPreset ? {...p, keys: p.keys.filter(k => k !== id)} : p,
                       );
