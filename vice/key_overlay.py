@@ -446,8 +446,18 @@ class Overlay:
     def _place(self) -> None:
         if self.layer:
             L = self.layer
-            # None leaves it to the compositor, which is where it always went.
-            L.set_monitor(self.win, self._chosen_monitor())
+            # Unset leaves it to the compositor, which is where it always went.
+            # The binding refuses None, so going back to automatic after a
+            # choice puts it on the primary monitor instead.
+            chosen = self._chosen_monitor()
+            if chosen is not None:
+                L.set_monitor(self.win, chosen)
+                self._monitor_was_set = True
+            elif getattr(self, "_monitor_was_set", False):
+                display = self.Gdk.Display.get_default()
+                fallback = display.get_primary_monitor() or display.get_monitor(0)
+                if fallback is not None:
+                    L.set_monitor(self.win, fallback)
             edges = {L.Edge.TOP: False, L.Edge.BOTTOM: False, L.Edge.LEFT: False, L.Edge.RIGHT: False}
             if self.position == "custom":
                 edges[L.Edge.TOP] = edges[L.Edge.LEFT] = True
