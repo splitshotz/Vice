@@ -1191,14 +1191,15 @@ kbd {
   width: min(calc(var(--cols, 11) * 29px), 26%);
 }
 
-/* A wider preset takes the share of the picture it takes on screen, where
-   a key is 44 px on a 1920 px wide display: about 1.15% per half key. */
+/* A wider preset gets smaller keys rather than half the picture: about
+   half the standard panel's key size, still readable, never past half the
+   frame. */
 .key-overlay[data-wide] {
-  width: min(calc(var(--cols, 11) * 24px), calc(var(--cols, 11) * 1.15%));
+  width: min(calc(var(--cols, 11) * 14px), 50%);
 }
 
 .viewer-stage[data-expanded] .key-overlay[data-wide] {
-  width: min(calc(var(--cols, 11) * 29px), calc(var(--cols, 11) * 1.15%));
+  width: min(calc(var(--cols, 11) * 17px), 45%);
 }
 
 /* Keys of a wide panel keep their on-screen shape (a key is as tall as two
