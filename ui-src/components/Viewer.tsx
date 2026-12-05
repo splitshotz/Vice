@@ -811,18 +811,20 @@ export function Viewer(props: ViewerProps) {
                 {t('viewer.shortcuts')}
               </span>
               <div className="viewer-foot-btns">
-                {keyIntervals ? (
-                  <button
-                    type="button"
-                    className={keysShown ? 'btn btn-sm' : 'btn btn-quiet btn-sm'}
-                    aria-pressed={keysShown}
-                    onClick={() => {
-                      setKeysShown(!keysShown);
-                      remember(KEYS_SHOWN_KEY, keysShown ? '0' : '1');
-                    }}>
-                    {t('viewer.keys')}
-                  </button>
-                ) : null}
+                {/* Shown on every clip, so it does not seem to come and go;
+                    off and explained on one without saved keys. */}
+                <button
+                  type="button"
+                  className={keyIntervals && keysShown ? 'btn btn-sm' : 'btn btn-quiet btn-sm'}
+                  aria-pressed={Boolean(keyIntervals) && keysShown}
+                  disabled={!keyIntervals}
+                  title={keyIntervals ? undefined : t('viewer.noKeyData')}
+                  onClick={() => {
+                    setKeysShown(!keysShown);
+                    remember(KEYS_SHOWN_KEY, keysShown ? '0' : '1');
+                  }}>
+                  {t('viewer.keys')}
+                </button>
                 <button
                   type="button"
                   className="btn btn-quiet btn-sm"

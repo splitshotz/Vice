@@ -111,12 +111,21 @@ export function QuickExport({
           {phase === 'form' ? (
             <>
               <span className="quick-export-what">{t('viewer.exportWhat')}</span>
-              {clip.keys ? (
-                <label className="quick-export-keys">
-                  <input type="checkbox" checked={keys} onChange={e => setKeys(e.target.checked)} />
-                  {t('editor.exportKeys')}
-                </label>
-              ) : null}
+              {/* Always there, so the choice never seems to have vanished; off
+                  and explained when the clip has no keys to burn in. */}
+              <label
+                className="quick-export-keys"
+                data-off={clip.keys ? undefined : ''}
+                title={clip.keys ? undefined : t('viewer.noKeyData')}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(clip.keys) && keys}
+                  disabled={!clip.keys}
+                  onChange={e => setKeys(e.target.checked)}
+                />
+                {t('editor.exportKeys')}
+              </label>
+              {clip.keys ? null : <span className="quick-export-hint">{t('viewer.noKeyData')}</span>}
               <span className="quick-export-row">
                 <button type="button" className="btn btn-quiet btn-sm" onClick={() => setPhase('closed')}>
                   {t('common.cancel')}

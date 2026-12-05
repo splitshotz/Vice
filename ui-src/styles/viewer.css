@@ -1306,6 +1306,16 @@ kbd {
   font-size: 13px;
 }
 
+.quick-export-keys[data-off] {
+  opacity: 0.5;
+}
+
+.quick-export-hint {
+  max-width: 280px;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
 .quick-export-row {
   display: flex;
   justify-content: flex-end;

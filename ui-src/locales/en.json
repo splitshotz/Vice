@@ -334,6 +334,7 @@
     "exportCopy": "Copy file",
     "exportCopied": "File copied, paste it anywhere",
     "exportCopyFailed": "Could not copy the file",
+    "noKeyData": "No keys saved with this clip: they were not recorded, or are already in the picture from an export with keys.",
     "playlist": "Playlist",
     "addToPlaylist": "Add to a playlist",
     "noPlaylists": "No playlists yet. Make one with the + beside Playlists.",
