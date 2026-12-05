@@ -1201,6 +1201,18 @@ kbd {
   width: min(calc(var(--cols, 11) * 29px), calc(var(--cols, 11) * 1.15%));
 }
 
+/* Keys of a wide panel keep their on-screen shape (a key is as tall as two
+   half-key columns are wide) instead of a fixed height that turns them into
+   slivers once the panel is scaled to the picture. */
+.key-overlay[data-wide] {
+  container-type: inline-size;
+}
+
+.key-overlay[data-wide] .key-cap {
+  height: calc((100cqi - 20px) / var(--cols, 11) * 2 * 0.86);
+  font-size: calc(min(11px, (100cqi - 20px) / var(--cols, 11) * 0.8) * var(--key-label, 1));
+}
+
 /* The corner the overlay sits in on screen; a dragged spot stays bottom left. */
 .key-overlay[data-position='bottom-right'],
 .key-overlay[data-position='top-right'] {
