@@ -129,7 +129,7 @@ export function KeyLookEditor({
         />
       </Row>
 
-      <Row label={t('settings.keyLookColors')} help={t('settings.keyLookColorsHelp')}>
+      <Row label={t('settings.keyLookColors')} stack help={t('settings.keyLookColorsHelp')}>
         <div className="key-look-colours">
           {COLOURS.map(([name, label]) => {
             const value = String(look[name] ?? '');

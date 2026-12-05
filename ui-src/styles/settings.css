@@ -1041,7 +1041,7 @@ select option {
 
 .key-look-colours {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 8px 16px;
 }
 
@@ -1054,6 +1054,11 @@ select option {
 
 .key-look-colour span {
   flex: 1;
+  white-space: nowrap;
+}
+
+.key-look-colour .btn {
+  white-space: nowrap;
 }
 
 .key-look-colour input[type='color'] {
