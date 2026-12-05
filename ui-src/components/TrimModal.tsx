@@ -1,5 +1,9 @@
 import {useEffect, useRef, useState} from 'react';
 
+import {onWsMessage} from '../lib/ws';
+import {useStore} from '../state/store';
+import {resolveAccent} from '../theme/viceTheme';
+
 import {api} from '../lib/api';
 import {useEscape} from '../lib/escape';
 import {formatDuration} from '../lib/format';
@@ -73,6 +77,43 @@ export function TrimModal({
   // outside the selection (#255).
   const [confirmReplace, setConfirmReplace] = useState(false);
   const failed = useVideoFailure(videoRef, clip !== null);
+  // Quick export: the selection, through the editor's own export, into a new
+  // clip. The original is left as it is.
+  const {state} = useStore();
+  const [exportPhase, setExportPhase] = useState<'idle' | 'form' | 'busy' | 'done'>('idle');
+  const [exportKeys, setExportKeys] = useState(true);
+  const [exportProgress, setExportProgress] = useState(0);
+  const [exportedSlug, setExportedSlug] = useState<string | null>(null);
+  const exportJob = useRef<string | null>(null);
+
+  useEffect(() => {
+    setExportPhase('idle');
+    setExportedSlug(null);
+    exportJob.current = null;
+  }, [clip?.slug]);
+
+  useEffect(
+    () =>
+      onWsMessage(raw => {
+        const msg = raw as {type?: string; job_id?: string; progress?: number; path?: string; error?: string};
+        if (!msg.type?.startsWith('export_') || msg.job_id !== exportJob.current) return;
+        if (msg.type === 'export_progress') {
+          setExportProgress(Math.min(100, Math.round((msg.progress ?? 0) * 100)));
+        } else if (msg.type === 'export_done') {
+          exportJob.current = null;
+          const slug = (msg.path ?? '').split('/').pop()?.replace(/\.mp4$/i, '') ?? null;
+          setExportedSlug(slug);
+          setExportPhase('done');
+          notify(t('trim.exported'), slug ?? undefined, 'accent');
+          void onSaved();
+        } else if (msg.type === 'export_error') {
+          exportJob.current = null;
+          setExportPhase('form');
+          notify(t('trim.exportFailed'), msg.error, 'error');
+        }
+      }),
+    [notify, onSaved],
+  );
 
   // Preview state is read inside a media event handler, so it needs a ref as
   // well: the listener would otherwise close over whatever it was at mount.
@@ -208,6 +249,55 @@ export function TrimModal({
       notify(t('trim.errTrim'), message, 'error');
     } finally {
       onBusy(slug, false);
+    }
+  };
+
+  const startExport = async () => {
+    if (!clip || exportPhase === 'busy') return;
+    if (previewing) stopPreview();
+    const {start, end} = selection;
+    const dur = Math.max(0.1, (end > start ? end : total) - start);
+    // The same project the editor would build for this one clip: picture on
+    // V1, its sound on A1, and the empty text track every project has.
+    const project = {
+      version: 1,
+      tracks: [
+        {id: 'T1', type: 'text', label: 'T1'},
+        {id: 'V1', type: 'video', label: 'V1'},
+        {id: 'A1', type: 'audio', label: 'A1'},
+      ],
+      items: [
+        {id: 'qv', kind: 'clip', trackId: 'V1', clipId: clip.slug, start: 0, dur, offset: start, muted: true},
+        {
+          id: 'qa',
+          kind: 'audio',
+          trackId: 'A1',
+          clipId: clip.slug,
+          start: 0,
+          dur,
+          offset: start,
+          audioStream: 0,
+          volume: 1,
+          muted: false,
+        },
+      ],
+    };
+    try {
+      const result = (await api.startExport({
+        project,
+        location: 'library',
+        add_to_library: true,
+        accent: resolveAccent(state.accent, state.customAccent, state.matugen).ramp.base,
+        keys: Boolean(clip.keys) && exportKeys,
+      })) as {ok?: boolean; job_id?: string; error?: string; errors?: string[]};
+      if (result.ok === false || !result.job_id) {
+        throw new Error(result.error || result.errors?.[0] || t('trim.exportFailed'));
+      }
+      exportJob.current = result.job_id;
+      setExportProgress(0);
+      setExportPhase('busy');
+    } catch (err) {
+      notify(t('trim.exportFailed'), (err as Error).message, 'error');
     }
   };
 
@@ -358,6 +448,57 @@ export function TrimModal({
           </div>
         </div>
 
+        {exportPhase !== 'idle' ? (
+          <div className="trim-export" aria-live="polite">
+            {exportPhase === 'form' ? (
+              <>
+                <span className="trim-export-what">
+                  {t('trim.exportWhat', {seconds: Math.round(Math.max(0, selection.end - selection.start))})}
+                </span>
+                {clip.keys ? (
+                  <label className="trim-export-keys">
+                    <input type="checkbox" checked={exportKeys} onChange={e => setExportKeys(e.target.checked)} />
+                    {t('editor.exportKeys')}
+                  </label>
+                ) : null}
+                <button type="button" className="btn btn-quiet btn-sm" onClick={() => setExportPhase('idle')}>
+                  {t('common.cancel')}
+                </button>
+                <button type="button" className="btn btn-sm" onClick={() => void startExport()}>
+                  {t('trim.exportStart')}
+                </button>
+              </>
+            ) : exportPhase === 'busy' ? (
+              <span className="trim-export-what">{t('trim.exporting', {percent: exportProgress})}</span>
+            ) : (
+              <>
+                <span className="trim-export-what">{t('trim.exportedAs', {name: exportedSlug ?? ''})}</span>
+                {exportedSlug ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-quiet btn-sm"
+                      onClick={() => void api.revealClip(exportedSlug).catch(() => undefined)}>
+                      {t('trim.exportReveal')}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() =>
+                        void api
+                          .copyClipFile(exportedSlug)
+                          .then(() => notify(t('trim.exportCopied'), exportedSlug, 'accent'))
+                          .catch(err => notify(t('trim.exportCopyFailed'), (err as Error).message, 'error'))
+                      }>
+                      {t('trim.exportCopy')}
+                    </button>
+                  </>
+                ) : null}
+              </>
+            )}
+          </div>
+        ) : null}
+
         <div className="modal-foot trim-foot">
           <button
             type="button"
@@ -385,6 +526,14 @@ export function TrimModal({
           </span>
           <button type="button" className="btn btn-quiet btn-sm" onClick={close}>
             {t('common.cancel')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-quiet btn-sm"
+            title={t('trim.exportHelp')}
+            onClick={() => setExportPhase(exportPhase === 'idle' || exportPhase === 'done' ? 'form' : exportPhase)}
+            disabled={busy || !total || exportPhase === 'busy'}>
+            {t('trim.export')}
           </button>
           <button
             type="button"

@@ -1272,3 +1272,25 @@ kbd {
   border-radius: 7px;
   transform: scale(0.94);
 }
+
+/* Quick export, under the trim timeline. */
+.trim-export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px 0;
+}
+
+.trim-export-what {
+  flex: 1;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.trim-export-keys {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}

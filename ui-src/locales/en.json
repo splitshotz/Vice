@@ -360,6 +360,18 @@
     "game": "Game"
   },
   "trim": {
+    "export": "Export…",
+    "exportHelp": "Export the selection as a new clip, with the keys pressed if you like. The original stays as it is.",
+    "exportWhat": "Export {seconds} s as a new clip",
+    "exportStart": "Export",
+    "exporting": "Exporting… {percent}%",
+    "exported": "Exported",
+    "exportedAs": "Saved as {name}",
+    "exportFailed": "Export failed",
+    "exportReveal": "Show in folder",
+    "exportCopy": "Copy file",
+    "exportCopied": "File copied, paste it anywhere",
+    "exportCopyFailed": "Could not copy the file",
     "saved": "Clip trimmed and saved",
     "failed": "The trim failed",
     "errTrim": "Could not trim the clip",
