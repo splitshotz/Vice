@@ -43,6 +43,7 @@ from .config import (
     CONFIG_DIR,
     CONFIG_PATH,
     effective_clip_bindings,
+    normalize_overlay,
     normalize_combo,
     load as load_config,
     save as save_config,
@@ -1469,25 +1470,46 @@ class ViceDaemon:
         self.hotkeys.set_watch_mice(
             reading and bool((key_set_keys(self._key_panel()) & MOUSE_KEYS) - set(self._key_hidden())))
         self._sync_key_focus_loop(reading and ov.keys_game_only)
-        place = {"position": ov.keys_position, "x": ov.keys_x, "y": ov.keys_y,
-                 "scale": ov.keys_scale}
-        if ov.keys_monitor:
-            place["monitor"] = ov.keys_monitor
-        await self.key_overlay.sync(showing, place, self.cfg.sharing.embed_color, self._key_hidden(),
-                                    ov.keys_layout, self._key_panel(), self._key_look())
+        # What is on screen follows Settings' unsaved changes while previewing;
+        # what is read and kept with clips follows the saved settings.
+        shown = self._shown_overlay()
+        place = {"position": shown.keys_position, "x": shown.keys_x, "y": shown.keys_y,
+                 "scale": shown.keys_scale}
+        if shown.keys_monitor:
+            place["monitor"] = shown.keys_monitor
+        await self.key_overlay.sync(showing, place, self.cfg.sharing.embed_color,
+                                    self._key_hidden(shown), shown.keys_layout,
+                                    self._key_panel(shown), self._key_look(shown))
 
-    def _key_look(self) -> Optional[dict]:
+    def _shown_overlay(self):
+        """The overlay settings to draw with: the saved ones, with Settings'
+        unsaved changes over them while a preview is up."""
+        draft = getattr(self, "_key_preview_draft", None)
+        if not draft or not self._key_previewing():
+            return self.cfg.overlay
+        cfg = copy.deepcopy(self.cfg)
+        for name, value in draft.items():
+            if hasattr(cfg.overlay, name):
+                setattr(cfg.overlay, name, value)
+        normalize_overlay(cfg)
+        return cfg.overlay
+
+    def _key_look(self, ov=None) -> Optional[dict]:
         """The look in force (the overlay's, or the chosen preset's own), only
         what differs from the defaults; None when nothing does."""
-        ov = self.cfg.overlay
+        ov = ov or self.cfg.overlay
         look = normalize_key_look(effective_key_look(ov.keys_look, ov.key_presets, ov.keys_preset))
         return look or None
 
     def _key_previewing(self) -> bool:
         return getattr(self, "_key_preview_until", 0.0) > time.monotonic()
 
-    async def set_key_preview(self, on: bool, seconds: float = 30.0) -> None:
-        """Show the overlay for *seconds* (Settings' Preview), or stop."""
+    async def set_key_preview(self, on: bool, seconds: float = 30.0,
+                              draft: Optional[dict] = None) -> None:
+        """Show the overlay for *seconds* (Settings' Preview), or stop.
+        *draft* is Settings' overlay section with its unsaved changes, drawn
+        instead of the saved one; it is never saved or read for clips."""
+        self._key_preview_draft = dict(draft) if isinstance(draft, dict) and on else None
         task = getattr(self, "_key_preview_task", None)
         if task is not None and not task.done():
             task.cancel()
@@ -1505,14 +1527,14 @@ class ViceDaemon:
                     await self.share.broadcast({"type": "overlay_preview", "on": False})
             self._key_preview_task = asyncio.create_task(_end())
 
-    def _key_panel(self) -> str:
-        ov = self.cfg.overlay
+    def _key_panel(self, ov=None) -> str:
+        ov = ov or self.cfg.overlay
         return key_preset_panel(ov.keys_preset, ov.key_presets, ov.keys_mouse)
 
-    def _key_hidden(self) -> list[str]:
+    def _key_hidden(self, ov=None) -> list[str]:
         """Keys taken off the panel. A user preset is its own list of keys, so
         only the mouse row, which is not part of it, can be hidden from it."""
-        ov = self.cfg.overlay
+        ov = ov or self.cfg.overlay
         if ov.keys_preset in BUILTIN_KEY_PRESETS:
             return list(ov.keys_hidden)
         return [k for k in ov.keys_hidden if k in MOUSE_KEYS]

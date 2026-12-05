@@ -81,8 +81,10 @@ export function Settings() {
   const [picking, setPicking] = useState(false);
   // Settings' overlay preview, which the daemon ends by itself after a while.
   const [previewing, setPreviewing] = useState(false);
+  const previewEnds = useRef(0);
   useEffect(() => {
     if (!previewing) return;
+    previewEnds.current = Date.now() + PREVIEW_SECONDS * 1000;
     const timer = window.setTimeout(() => setPreviewing(false), PREVIEW_SECONDS * 1000);
     return () => window.clearTimeout(timer);
   }, [previewing]);
@@ -212,6 +214,15 @@ export function Settings() {
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
+
+  // The preview draws Settings' overlay as it stands, saved or not, so a
+  // change shows on screen before Save; Discard brings the saved one back.
+  const overlayDraft = draft ? JSON.stringify(patchFromDraft(draft).overlay ?? {}) : '';
+  useEffect(() => {
+    if (!previewing || !overlayDraft) return;
+    const left = Math.max(1, (previewEnds.current - Date.now()) / 1000);
+    void api.previewKeyOverlay(true, left, JSON.parse(overlayDraft)).catch(() => undefined);
+  }, [previewing, overlayDraft]);
 
   if (!draft) {
     return (
@@ -1198,7 +1209,7 @@ export function Settings() {
                 onClick={() => {
                   const on = !previewing;
                   setPreviewing(on);
-                  void api.previewKeyOverlay(on, PREVIEW_SECONDS).catch(err => {
+                  void api.previewKeyOverlay(on, PREVIEW_SECONDS, patchFromDraft(draft).overlay).catch(err => {
                     setPreviewing(false);
                     fail(t('settings.errSaveOverlay'), err);
                   });
@@ -1234,7 +1245,6 @@ export function Settings() {
                 return rest;
               });
               update({keyOverlayPresets});
-              void persistNow({overlay: {key_presets: keyOverlayPresets}}, () => undefined, t('settings.errSaveOverlay'));
             }}
             onChange={overrides => {
               if (ownPreset?.look) {
@@ -1243,17 +1253,14 @@ export function Settings() {
                   p === ownPreset ? {...p, look: overrides} : p,
                 );
                 update({keyOverlayPresets});
-                void persistNow({overlay: {key_presets: keyOverlayPresets}}, () => undefined, t('settings.errSaveOverlay'));
                 return;
               }
               update({keyOverlayLook: overrides});
-              void persistNow({overlay: {keys_look: overrides}}, () => undefined, t('settings.errSaveOverlay'));
             }}
             monitor={draft.keyOverlayMonitor}
             monitors={status.key_overlay?.monitors ?? []}
             onMonitor={keyOverlayMonitor => {
               update({keyOverlayMonitor});
-              void persistNow({overlay: {keys_monitor: keyOverlayMonitor}}, () => undefined, t('settings.errSaveOverlay'));
             }}
           />
 
@@ -1316,11 +1323,6 @@ export function Settings() {
               }
               onChange={(keyOverlayPreset, keyOverlayPresets) => {
                 update({keyOverlayPreset, keyOverlayPresets});
-                void persistNow(
-                  {overlay: {keys_preset: keyOverlayPreset, key_presets: keyOverlayPresets}},
-                  () => undefined,
-                  t('settings.errSaveOverlay'),
-                );
               }}
             />
           </Row>
@@ -1331,7 +1333,6 @@ export function Settings() {
               checked={draft.keyOverlayMouse}
               onChange={keyOverlayMouse => {
                 update({keyOverlayMouse});
-                void persistNow({overlay: {keys_mouse: keyOverlayMouse}}, () => undefined, t('settings.errSaveOverlay'));
               }}
             />
           </Row>
@@ -1361,22 +1362,12 @@ export function Settings() {
                           ? draft.keyOverlayHidden.filter(k => k !== id)
                           : [...draft.keyOverlayHidden, id];
                         update({keyOverlayHidden});
-                        void persistNow(
-                          {overlay: {keys_hidden: keyOverlayHidden}},
-                          () => undefined,
-                          t('settings.errSaveOverlay'),
-                        );
                         return;
                       }
                       const keyOverlayPresets = draft.keyOverlayPresets.map(p =>
                         p === ownPreset ? {...p, keys: p.keys.filter(k => k !== id)} : p,
                       );
                       update({keyOverlayPresets});
-                      void persistNow(
-                        {overlay: {key_presets: keyOverlayPresets}},
-                        () => undefined,
-                        t('settings.errSaveOverlay'),
-                      );
                     }
                   : undefined
               }

@@ -828,3 +828,26 @@ class LookParityTests(unittest.TestCase):
                             else value.strip("'") if value.startswith("'") else float(value))
         self.assertEqual(parsed, {k: (float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v)
                                   for k, v in keys.LOOK_DEFAULTS.items()})
+
+
+class PreviewDraftTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_preview_draws_unsaved_settings_but_saves_and_reads_none(self):
+        from vice.config import Config
+        from vice.main import ViceDaemon
+        daemon = ViceDaemon.__new__(ViceDaemon)
+        daemon.cfg = Config()
+        daemon.key_ring = None
+        daemon.share = None
+        daemon.hotkeys = mock.Mock()
+        daemon.key_overlay = mock.Mock(sync=mock.AsyncMock())
+        await daemon.set_key_preview(True, 30, {"keys_preset": "extended", "keys_look": {"gap": 2},
+                                                "keys_position": "top-right"})
+        args = daemon.key_overlay.sync.await_args.args
+        self.assertEqual(args[1]["position"], "top-right")
+        self.assertEqual(args[5], "full")              # the draft's panel on screen
+        self.assertEqual(args[6], {"gap": 2.0})
+        # Nothing of it is saved, and what is read for clips stays as saved.
+        self.assertEqual((daemon.cfg.overlay.keys_preset, daemon.cfg.overlay.keys_look), ("standard", {}))
+        self.assertEqual(daemon.key_ring.allowed, keys.key_set_keys("compact"))
+        await daemon.set_key_preview(False)
+        self.assertIsNone(daemon._key_preview_draft)
