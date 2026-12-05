@@ -722,11 +722,13 @@ class OverlayLookTests(unittest.TestCase):
              "pressed_only": True, "fade_ms": 3000})
         self.assertEqual(keys.normalize_look("nonsense"), {})
 
-    def test_a_preset_look_goes_over_the_overlays(self):
+    def test_a_preset_look_replaces_the_overlays(self):
         presets = keys.normalize_presets([{"name": "Mine", "keys": ["W"], "look": {"gap": 0.5}}])
         self.assertEqual(presets[0]["look"], {"gap": 0.5})
-        look = keys.effective_look({"gap": 2, "radius": 0.5}, presets, "Mine")
-        self.assertEqual((look["gap"], look["radius"]), (0.5, 0.5))
+        look = keys.effective_look({"gap": 2, "radius": 0.5, "pressed_only": True}, presets, "Mine")
+        # The preset's own look, whole: what it left at the default stays so,
+        # even where the overlay's look says otherwise.
+        self.assertEqual((look["gap"], look["radius"], look["pressed_only"]), (0.5, 1.0, False))
         self.assertEqual(keys.effective_look({"gap": 2}, presets, "standard")["gap"], 2.0)
 
     def test_the_monitor_setting_is_checked(self):

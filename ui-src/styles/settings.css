@@ -1075,3 +1075,8 @@ select option {
 .key-look-colour input[data-theme] {
   opacity: 0.4;
 }
+
+.key-look-target {
+  display: block;
+  margin: 12px 0 4px;
+}

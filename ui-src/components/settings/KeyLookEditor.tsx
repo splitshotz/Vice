@@ -43,6 +43,11 @@ export function KeyLookEditor({
 
   return (
     <>
+      <p className="srow-note key-look-target" data-tone="accent">
+        {ownPresetName && presetHasLook
+          ? t('settings.keyLookEditingPreset', {name: ownPresetName})
+          : t('settings.keyLookEditingOverlay')}
+      </p>
       {ownPresetName ? (
         <Row label={t('settings.keyLookPerPreset')} help={t('settings.keyLookPerPresetHelp', {name: ownPresetName})}>
           <Toggle label={t('settings.keyLookPerPreset')} checked={presetHasLook} onChange={onTogglePresetLook} />

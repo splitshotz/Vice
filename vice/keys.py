@@ -280,14 +280,16 @@ def normalize_look(raw: object) -> dict:
 
 
 def effective_look(look: object, presets: Iterable[dict] = (), preset: object = None) -> dict:
-    """The look in force: the defaults, the overlay's own look over them, and
-    the preset's own look over that when the chosen preset has one."""
-    merged = {**LOOK_DEFAULTS, **normalize_look(look)}
+    """The look in force: the overlay's own over the defaults, or, when the
+    chosen preset has a look of its own, that one instead. A preset's look
+    replaces the overlay's whole, so a setting turned back to its default
+    there is not overridden by the overlay's."""
     name = str(preset or "").strip()
     for item in presets:
-        if isinstance(item, dict) and str(item.get("name", "")).strip() == name:
-            merged.update(normalize_look(item.get("look")))
-    return merged
+        if (isinstance(item, dict) and str(item.get("name", "")).strip() == name
+                and isinstance(item.get("look"), dict)):
+            return {**LOOK_DEFAULTS, **normalize_look(item["look"])}
+    return {**LOOK_DEFAULTS, **normalize_look(look)}
 
 
 def normalize_presets(raw: object) -> list[dict]:
@@ -306,7 +308,7 @@ def normalize_presets(raw: object) -> list[dict]:
         if base not in KEY_SETS:
             base = "none"
         entry = {"name": name, "base": base, "keys": normalize_preset_keys(item.get("keys"))}
-        # A preset's own look, over the overlay's; absent means the overlay's.
+        # A preset's own look, in place of the overlay's; absent means the overlay's.
         if isinstance(item.get("look"), dict):
             entry["look"] = normalize_look(item["look"])
         out.append(entry)

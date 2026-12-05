@@ -35,7 +35,7 @@ import {useAccentChoice} from '../lib/accentChoice';
 import {customAccent as deriveCustom} from '../theme/viceTheme';
 import {AudioTracks, type AudioSource} from '../components/settings/AudioTracks';
 import {KeyPicker} from '../components/settings/KeyPicker';
-import {LOOK_DEFAULTS, effectiveLook, lookOverrides, panelReadsText, presetPanel} from '../lib/keyLayout';
+import {effectiveLook, panelReadsText, presetPanel} from '../lib/keyLayout';
 import {KeyLookEditor} from '../components/settings/KeyLookEditor';
 import {KeyPresets} from '../components/settings/KeyPresets';
 
@@ -1228,6 +1228,7 @@ export function Settings() {
               if (!ownPreset) return;
               const keyOverlayPresets = draft.keyOverlayPresets.map(p => {
                 if (p !== ownPreset) return p;
+                // Starts as a copy of the overlay's look, then goes its own way.
                 if (on) return {...p, look: {...draft.keyOverlayLook}};
                 const {look: _dropped, ...rest} = p;
                 return rest;
@@ -1237,10 +1238,9 @@ export function Settings() {
             }}
             onChange={overrides => {
               if (ownPreset?.look) {
-                // Only what differs from the overlay's own look is the preset's.
-                const own = lookOverrides({...LOOK_DEFAULTS, ...overrides});
+                // The preset's look replaces the overlay's whole.
                 const keyOverlayPresets = draft.keyOverlayPresets.map(p =>
-                  p === ownPreset ? {...p, look: own} : p,
+                  p === ownPreset ? {...p, look: overrides} : p,
                 );
                 update({keyOverlayPresets});
                 void persistNow({overlay: {key_presets: keyOverlayPresets}}, () => undefined, t('settings.errSaveOverlay'));

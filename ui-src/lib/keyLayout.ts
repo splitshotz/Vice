@@ -102,10 +102,13 @@ export function lookOverrides(look: Partial<KeyLook>): Partial<KeyLook> {
   return out as Partial<KeyLook>;
 }
 
-/** The look in force: defaults, the overlay's, then the chosen preset's own. */
+/**
+ * The look in force: the overlay's over the defaults, or the chosen preset's
+ * own instead when it has one (effective_look in vice/keys.py).
+ */
 export function effectiveLook(look: unknown, presets: KeyPreset[], preset: string): KeyLook {
   const own = presets.find(p => p.name === preset)?.look;
-  return {...LOOK_DEFAULTS, ...((look as Partial<KeyLook>) ?? {}), ...(own ?? {})};
+  return {...LOOK_DEFAULTS, ...((own ?? (look as Partial<KeyLook>)) ?? {})};
 }
 
 const MOUSE_SUFFIX = '+mouse';
