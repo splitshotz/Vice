@@ -27,7 +27,7 @@
     },
     "countMatches": {
       "one": "{query} için {count} eşleşme",
-      "other": "{query} için {count} eşleşme",
+      "other": "{query} için {count} eşleşme"
     },
     "playlistOptions": "Oynatma Listesi Seçenekleri",
     "newPlaylist": "Yeni oynatma listesi",
