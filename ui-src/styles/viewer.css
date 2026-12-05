@@ -1173,46 +1173,101 @@ kbd {
   left: 16px;
   bottom: 16px;
   z-index: 2;
-  width: min(260px, 32%);
+  /* --cols is the panel's width in half keys (11 for the standard one), so a
+     bigger preset gets room instead of squeezing its keys. */
+  width: min(calc(var(--cols, 11) * 24px), 32%);
   padding: 10px;
   display: flex;
   flex-direction: column;
   gap: 5px;
   border-radius: 24px;
-  background: color-mix(in srgb, var(--vice-surface-low) 88%, transparent);
+  gap: calc(5px * var(--key-gap, 1));
+  border-radius: calc(24px * var(--key-radius, 1));
+  background: color-mix(in srgb, var(--key-panel-colour, var(--vice-surface-low)) var(--panel-opacity, 88%), transparent);
   pointer-events: none;
 }
 
 .viewer-stage[data-expanded] .key-overlay {
-  width: min(320px, 26%);
+  width: min(calc(var(--cols, 11) * 29px), 26%);
+}
+
+/* A wider preset gets smaller keys rather than half the picture: about
+   half the standard panel's key size, still readable, never past half the
+   frame. */
+.key-overlay[data-wide] {
+  width: min(calc(var(--cols, 11) * 14px), 50%);
+}
+
+.viewer-stage[data-expanded] .key-overlay[data-wide] {
+  width: min(calc(var(--cols, 11) * 17px), 45%);
+}
+
+/* Keys of a wide panel keep their on-screen shape (a key is as tall as two
+   half-key columns are wide) instead of a fixed height that turns them into
+   slivers once the panel is scaled to the picture. */
+.key-overlay[data-wide] {
+  container-type: inline-size;
+}
+
+.key-overlay[data-wide] .key-cap {
+  height: calc((100cqi - 20px) / var(--cols, 11) * 2 * 0.86);
+  font-size: calc(min(11px, (100cqi - 20px) / var(--cols, 11) * 0.8) * var(--key-label, 1));
+}
+
+/* The corner the overlay sits in on screen; a dragged spot stays bottom left. */
+.key-overlay[data-position='bottom-right'],
+.key-overlay[data-position='top-right'] {
+  left: auto;
+  right: 16px;
+}
+
+.key-overlay[data-position='top-left'],
+.key-overlay[data-position='top-right'] {
+  top: 16px;
+  bottom: auto;
+}
+
+.key-overlay[data-position='bottom-center'] {
+  left: 50%;
+  transform: translateX(-50%);
 }
 
 .key-overlay-row {
   display: grid;
   grid-template-columns: repeat(11, 1fr);
-  gap: 5px;
+  gap: calc(5px * var(--key-gap, 1));
 }
 
 .key-cap {
+  /* An idle key's see-through setting; a held one is always solid. */
+  opacity: var(--key-opacity, 1);
   aspect-ratio: auto;
   min-height: 0;
   height: 30px;
   display: grid;
   place-items: center;
-  border-radius: 12px;
-  background: var(--vice-secondary-container);
-  color: var(--vice-on-secondary-container);
-  font-size: 11px;
+  border-radius: calc(12px * var(--key-radius, 1));
+  background: var(--key-idle-colour, var(--vice-secondary-container));
+  color: var(--key-text-colour, var(--vice-on-secondary-container));
+  font-size: calc(11px * var(--key-label, 1));
   font-weight: 700;
   transition:
+    opacity var(--key-fade, 160ms) ease-out,
     background-color 90ms var(--vice-ease-spring),
     color 90ms var(--vice-ease-spring),
     border-radius 90ms var(--vice-ease-spring),
     transform 90ms var(--vice-ease-spring);
 }
 
+/* Only held keys: idle ones fade out of the panel entirely. */
+.key-overlay[data-pressed-only] .key-cap:not([data-down]) {
+  opacity: 0;
+}
+
 .key-cap[data-down] {
-  background: var(--color-accent);
+  opacity: 1;
+  transition-duration: 0ms;
+  background: var(--key-held-colour, var(--color-accent));
   color: var(--color-on-accent);
   border-radius: 7px;
   transform: scale(0.94);

@@ -30,9 +30,10 @@ import sys
 import time
 import traceback
 from importlib.resources import files as _pkg_files
-from typing import Collection
+from typing import Collection, Optional
 
-from .keys import DEFAULT_KEY_LAYOUT, LAYOUT, layout_rows, normalize_key_layout
+from .keys import (DEFAULT_KEY_LAYOUT, DEFAULT_KEY_SET, LOOK_DEFAULTS, layout_rows, normalize_look,
+                   normalize_key_layout, normalize_key_set)
 
 PRESETS = ("bottom-left", "bottom-right", "top-left", "top-right", "bottom-center")
 EDGE = 32
@@ -50,6 +51,23 @@ def _accents() -> dict:
         return json.loads((_pkg_files("vice") / "data" / "accents.json").read_text())
     except (OSError, ValueError):
         return {}
+
+
+def with_look(scheme: dict, look: Optional[dict] = None) -> dict:
+    """*scheme* with the overlay's look (keys.LOOK_DEFAULTS, overridden by
+    *look*) under "look", and any colours the look sets put in place of the
+    theme's."""
+    full = {**LOOK_DEFAULTS, **normalize_look(look or {})}
+    out = {**scheme, "look": full}
+    for name, field in (("panel_color", "surfaceLow"), ("key_color", "secondaryContainer"),
+                        ("held_color", "base"), ("text_color", "onSecondaryContainer")):
+        if full[name]:
+            out[field] = full[name]
+    return out
+
+
+def _look(scheme: dict) -> dict:
+    return scheme.get("look") or LOOK_DEFAULTS
 
 
 def ramp_for(accent: str) -> dict:
@@ -70,11 +88,25 @@ def _rgb(hex_colour: str, alpha: float = 1.0) -> tuple[float, float, float, floa
     return r, g, b, alpha
 
 
-def panel_size(scale: float) -> tuple[int, int]:
-    unit, gap, pad = UNIT * scale, GAP * scale, PAD * scale
-    width = 5.5 * unit + 4 * gap + 2 * pad
-    height = len(LAYOUT) * unit + (len(LAYOUT) - 1) * gap + 2 * pad
+def panel_size(scale: float, key_set: str = DEFAULT_KEY_SET, gap_scale: float = 1.0) -> tuple[int, int]:
+    unit, gap, pad = UNIT * scale, GAP * scale * gap_scale, PAD * scale
+    rows = layout_rows(DEFAULT_KEY_LAYOUT, key_set)
+    if normalize_key_set(key_set) == DEFAULT_KEY_SET and gap_scale == 1.0:
+        width = 5.5 * unit + 4 * gap + 2 * pad
+    else:
+        # Wide enough for the longest row, with key_rects' own spacing.
+        width = max(_row_extent(row, unit, gap) for row in rows) + 2 * pad
+    height = len(rows) * unit + (len(rows) - 1) * gap + 2 * pad
     return math.ceil(width), math.ceil(height)
+
+
+def _key_width(span: float, unit: float, gap: float) -> float:
+    return span * unit + (span - 1) * gap if span >= 1 else span * unit
+
+
+def _row_extent(row, unit: float, gap: float) -> float:
+    """Where the last key of *row* ends, from the panel's inner edge."""
+    return sum(_key_width(span, unit, gap) for _k, _l, span in row) + (len(row) - 1) * gap
 
 
 def _rounded(cr, x: float, y: float, w: float, h: float, r: float) -> None:
@@ -91,16 +123,17 @@ def _mix(a: tuple, b: tuple, t: float) -> tuple:
     return tuple(x + (y - x) * t for x, y in zip(a, b))
 
 
-def key_rects(scale: float, hidden: Collection[str] = (), layout: str = DEFAULT_KEY_LAYOUT):
+def key_rects(scale: float, hidden: Collection[str] = (), layout: str = DEFAULT_KEY_LAYOUT,
+              key_set: str = DEFAULT_KEY_SET, gap_scale: float = 1.0):
     """(key, label, x, y, w, h) for every key on the panel, labelled for
     keyboard *layout*. A key taken off it leaves its space, so the rest stay
     where the hand expects them (#258)."""
-    unit, gap, pad = UNIT * scale, GAP * scale, PAD * scale
+    unit, gap, pad = UNIT * scale, GAP * scale * gap_scale, PAD * scale
     y = pad
-    for row in layout_rows(layout):
+    for row in layout_rows(layout, key_set):
         x = pad
         for key, label, span in row:
-            w = span * unit + (span - 1) * gap if span >= 1 else span * unit
+            w = _key_width(span, unit, gap)
             if key is not None and key not in hidden:
                 yield key, label, x, y, w, unit
             x += w + gap
@@ -113,6 +146,13 @@ def _draw_cap(cr, scheme: dict, scale: float, label: str,
     a little smaller when held, filled with the primary."""
     import cairo
 
+    look = _look(scheme)
+    # Idle keys take the key opacity; with pressed_only they are not drawn
+    # at all and a key fades in as it is pressed. A held key is always solid.
+    idle_alpha = 0.0 if look["pressed_only"] else look["key_opacity"]
+    alpha = idle_alpha + (1.0 - idle_alpha) * t
+    if alpha <= 0.001:
+        return
     idle_fill = _rgb(scheme.get("secondaryContainer", "#324862"))
     idle_text = _rgb(scheme.get("onSecondaryContainer", "#d2e4ff"))
     held_fill = _rgb(scheme.get("base", "#8ab9f3"))
@@ -120,21 +160,24 @@ def _draw_cap(cr, scheme: dict, scale: float, label: str,
     shrink = 0.06 * t
     kx, ky = x + w * shrink / 2, y + h * shrink / 2
     kw, kh = w * (1 - shrink), h * (1 - shrink)
-    _rounded(cr, kx, ky, kw, kh, h * (0.32 - 0.16 * t))
-    cr.set_source_rgba(*_mix(idle_fill, held_fill, t))
+    _rounded(cr, kx, ky, kw, kh, h * (0.32 - 0.16 * t) * look["radius"])
+    r, g, b, _ = _mix(idle_fill, held_fill, t)
+    cr.set_source_rgba(r, g, b, alpha)
     cr.fill()
     if label:
         cr.select_font_face("sans-serif", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-        cr.set_font_size((13 if len(label) > 1 else 16) * scale)
+        cr.set_font_size((13 if len(label) > 1 else 16) * scale * look["label_size"])
         ext = cr.text_extents(label)
-        cr.set_source_rgba(*_mix(idle_text, held_text, t))
+        r, g, b, _ = _mix(idle_text, held_text, t)
+        cr.set_source_rgba(r, g, b, 1.0 if not look["pressed_only"] else alpha)
         cr.move_to(kx + (kw - ext.width) / 2 - ext.x_bearing,
                    ky + (kh - ext.height) / 2 - ext.y_bearing)
         cr.show_text(label)
 
 
 def draw(cr, scheme: dict, scale: float, pressed: dict[str, float], moving: bool = False,
-         hidden: Collection[str] = (), layout: str = DEFAULT_KEY_LAYOUT) -> None:
+         hidden: Collection[str] = (), layout: str = DEFAULT_KEY_LAYOUT,
+         key_set: str = DEFAULT_KEY_SET) -> None:
     """Paint the panel. *pressed* maps a key to how far into its press it is,
     0 to 1. *layout* picks the labels, QWERTY or AZERTY.
 
@@ -144,14 +187,15 @@ def draw(cr, scheme: dict, scale: float, pressed: dict[str, float], moving: bool
     """
     import cairo
 
-    width, height = panel_size(scale)
+    look = _look(scheme)
+    width, height = panel_size(scale, key_set, look["gap"])
     cr.set_operator(cairo.OPERATOR_SOURCE)
     cr.set_source_rgba(0, 0, 0, 0)
     cr.paint()
     cr.set_operator(cairo.OPERATOR_OVER)
 
-    _rounded(cr, 0, 0, width, height, 28 * scale)
-    cr.set_source_rgba(*_rgb(scheme.get("surfaceLow", "#191b23"), 0.88))
+    _rounded(cr, 0, 0, width, height, 28 * scale * look["radius"])
+    cr.set_source_rgba(*_rgb(scheme.get("surfaceLow", "#191b23"), look["panel_opacity"]))
     cr.fill_preserve()
     if moving:
         cr.set_line_width(2 * scale)
@@ -159,12 +203,13 @@ def draw(cr, scheme: dict, scale: float, pressed: dict[str, float], moving: bool
         cr.stroke()
     else:
         cr.new_path()
-    for key, label, x, y, w, h in key_rects(scale, hidden, layout):
+    for key, label, x, y, w, h in key_rects(scale, hidden, layout, key_set, look["gap"]):
         _draw_cap(cr, scheme, scale, label, x, y, w, h, pressed.get(key, 0.0))
 
 
 def render_burn_assets(out_dir, accent: str, scale: float, hidden: Collection[str] = (),
-                       layout: str = DEFAULT_KEY_LAYOUT) -> dict:
+                       layout: str = DEFAULT_KEY_LAYOUT, key_set: str = DEFAULT_KEY_SET,
+                       look: Optional[dict] = None) -> dict:
     """PNGs for burning the panel into an export: the idle panel, and each
     key held, cut to its own box so ffmpeg can lay it over the panel.
 
@@ -176,14 +221,15 @@ def render_burn_assets(out_dir, accent: str, scale: float, hidden: Collection[st
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    scheme = ramp_for(accent)
-    width, height = panel_size(scale)
+    scheme = with_look(ramp_for(accent), look)
+    gap_scale = _look(scheme)["gap"]
+    width, height = panel_size(scale, key_set, gap_scale)
     surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
-    draw(cairo.Context(surface), scheme, scale, {}, hidden=hidden, layout=layout)
+    draw(cairo.Context(surface), scheme, scale, {}, hidden=hidden, layout=layout, key_set=key_set)
     panel = out / "panel.png"
     surface.write_to_png(str(panel))
     keys = {}
-    for key, label, x, y, w, h in key_rects(scale, hidden, layout):
+    for key, label, x, y, w, h in key_rects(scale, hidden, layout, key_set, gap_scale):
         x0, y0 = math.floor(x), math.floor(y)
         cap = cairo.ImageSurface(cairo.FORMAT_ARGB32, math.ceil(x + w) - x0, math.ceil(y + h) - y0)
         cr = cairo.Context(cap)
@@ -205,7 +251,8 @@ class Overlay:
         from gi.repository import Gdk, GLib, Gtk
 
         self.Gtk, self.Gdk, self.GLib = Gtk, Gdk, GLib
-        self.scheme = ramp_for("")
+        self.scheme = with_look(ramp_for(""))
+        self.monitor_id = ""          # "x,y" of the chosen monitor, "" for the usual one
         self.scale = 1.0
         self.position = "bottom-left"
         self.custom = (EDGE, EDGE)
@@ -213,6 +260,7 @@ class Overlay:
         self.drag_from: tuple[float, float] | None = None
         self.hidden: frozenset[str] = frozenset()
         self.layout = DEFAULT_KEY_LAYOUT
+        self.key_set = DEFAULT_KEY_SET
         self.down: dict[str, bool] = {}
         self.progress: dict[str, float] = {}
         self.last_tick = time.monotonic()
@@ -272,6 +320,7 @@ class Overlay:
         GLib.io_add_watch(channel, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP,
                           self._on_stdin)
         self.emit({"t": "ready"})
+        self._report_monitors()
 
     # ── protocol ──────────────────────────────────────────────────────────
 
@@ -310,17 +359,27 @@ class Overlay:
             self.down[str(message.get("k"))] = bool(message.get("d"))
             self._animate()
         elif kind == "style":
-            self.scheme = ramp_for(str(message.get("accent", "")))
+            gap_before = _look(self.scheme)["gap"]
+            self.scheme = with_look(ramp_for(str(message.get("accent", ""))), message.get("look"))
+            if _look(self.scheme)["gap"] != gap_before:
+                self._resize()
+                self._place()
             self.area.queue_draw()
         elif kind == "place":
             self.scale = max(0.5, min(float(message.get("scale", 1.0) or 1.0), 3.0))
             position = str(message.get("position", "bottom-left"))
             self.position = position if position in PRESETS or position == "custom" else "bottom-left"
             self.custom = (int(message.get("x", EDGE) or 0), int(message.get("y", EDGE) or 0))
+            self.monitor_id = str(message.get("monitor") or "")
             self._resize()
             self._place()
         elif kind == "layout":
             self.layout = normalize_key_layout(message.get("name"))
+            key_set = normalize_key_set(message.get("set"))
+            if key_set != self.key_set:
+                self.key_set = key_set
+                self._resize()
+                self._place()
             self.area.queue_draw()
         elif kind == "hide":
             self.hidden = frozenset(str(k) for k in message.get("keys", ()))
@@ -333,11 +392,39 @@ class Overlay:
     # ── geometry ──────────────────────────────────────────────────────────
 
     def _resize(self) -> None:
-        width, height = panel_size(self.scale)
+        width, height = panel_size(self.scale, self.key_set, _look(self.scheme)["gap"])
         self.area.set_size_request(width, height)
         self.win.resize(width, height)
 
+    def _monitors(self) -> list:
+        display = self.Gdk.Display.get_default()
+        return [display.get_monitor(i) for i in range(display.get_n_monitors())]
+
+    def _report_monitors(self) -> None:
+        """Tell Vice which monitors there are, by their top-left corner, so
+        Settings can offer them. A compositor that moves them gets a fresh
+        list the next time the overlay starts."""
+        listed = []
+        for monitor in self._monitors():
+            geo = monitor.get_geometry()
+            name = " ".join(p for p in (monitor.get_manufacturer(), monitor.get_model()) if p)
+            listed.append({"id": f"{geo.x},{geo.y}",
+                           "label": f"{name or 'Monitor'} {geo.width}x{geo.height} at {geo.x},{geo.y}"})
+        self.emit({"t": "monitors", "list": listed})
+
+    def _chosen_monitor(self):
+        if not self.monitor_id:
+            return None
+        for monitor in self._monitors():
+            geo = monitor.get_geometry()
+            if f"{geo.x},{geo.y}" == self.monitor_id:
+                return monitor
+        return None
+
     def _monitor_geometry(self):
+        chosen = self._chosen_monitor()
+        if chosen is not None:
+            return chosen.get_geometry()
         display = self.Gdk.Display.get_default()
         window = self.win.get_window()
         monitor = (display.get_monitor_at_window(window) if window is not None else None) \
@@ -347,7 +434,7 @@ class Overlay:
     def _preset_xy(self) -> tuple[int, int]:
         """Top-left of the panel for the current preset, on its monitor."""
         geo = self._monitor_geometry()
-        width, height = panel_size(self.scale)
+        width, height = panel_size(self.scale, self.key_set, _look(self.scheme)["gap"])
         if self.position == "custom":
             return self.custom
         x = EDGE if "left" in self.position else geo.width - width - EDGE
@@ -359,6 +446,18 @@ class Overlay:
     def _place(self) -> None:
         if self.layer:
             L = self.layer
+            # Unset leaves it to the compositor, which is where it always went.
+            # The binding refuses None, so going back to automatic after a
+            # choice puts it on the primary monitor instead.
+            chosen = self._chosen_monitor()
+            if chosen is not None:
+                L.set_monitor(self.win, chosen)
+                self._monitor_was_set = True
+            elif getattr(self, "_monitor_was_set", False):
+                display = self.Gdk.Display.get_default()
+                fallback = display.get_primary_monitor() or display.get_monitor(0)
+                if fallback is not None:
+                    L.set_monitor(self.win, fallback)
             edges = {L.Edge.TOP: False, L.Edge.BOTTOM: False, L.Edge.LEFT: False, L.Edge.RIGHT: False}
             if self.position == "custom":
                 edges[L.Edge.TOP] = edges[L.Edge.LEFT] = True
@@ -389,7 +488,7 @@ class Overlay:
         if window is None:
             return
         if self.moving:
-            width, height = panel_size(self.scale)
+            width, height = panel_size(self.scale, self.key_set, _look(self.scheme)["gap"])
             region = cairo.Region(cairo.RectangleInt(0, 0, width, height))
         else:
             region = cairo.Region()
@@ -409,7 +508,7 @@ class Overlay:
         if not self.moving or self.drag_from is None:
             return False
         geo = self._monitor_geometry()
-        width, height = panel_size(self.scale)
+        width, height = panel_size(self.scale, self.key_set, _look(self.scheme)["gap"])
         if self.layer:
             # Surface coordinates: after each margin change the surface sits
             # under the pointer again, so the offset from the grab point is
@@ -448,7 +547,8 @@ class Overlay:
         for key in set(self.down) | set(self.progress):
             target = 1.0 if self.down.get(key) else 0.0
             current = self.progress.get(key, 0.0)
-            step = elapsed / (PRESS_MS if target > current else RELEASE_MS)
+            release_ms = max(1.0, float(_look(self.scheme)["fade_ms"]))
+            step = elapsed / (PRESS_MS if target > current else release_ms)
             nxt = min(target, current + step) if target > current else max(target, current - step)
             self.progress[key] = nxt
             busy = busy or nxt != target
@@ -459,7 +559,7 @@ class Overlay:
 
     def _on_draw(self, _widget, cr) -> bool:
         eased = {k: 1 - (1 - v) ** 3 for k, v in self.progress.items() if v > 0}
-        draw(cr, self.scheme, self.scale, eased, self.moving, self.hidden, self.layout)
+        draw(cr, self.scheme, self.scale, eased, self.moving, self.hidden, self.layout, self.key_set)
         return True
 
 
