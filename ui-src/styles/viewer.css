@@ -1181,7 +1181,9 @@ kbd {
   flex-direction: column;
   gap: 5px;
   border-radius: 24px;
-  background: color-mix(in srgb, var(--vice-surface-low) var(--panel-opacity, 88%), transparent);
+  gap: calc(5px * var(--key-gap, 1));
+  border-radius: calc(24px * var(--key-radius, 1));
+  background: color-mix(in srgb, var(--key-panel-colour, var(--vice-surface-low)) var(--panel-opacity, 88%), transparent);
   pointer-events: none;
 }
 
@@ -1201,7 +1203,7 @@ kbd {
 .key-overlay-row {
   display: grid;
   grid-template-columns: repeat(11, 1fr);
-  gap: 5px;
+  gap: calc(5px * var(--key-gap, 1));
 }
 
 .key-cap {
@@ -1212,21 +1214,28 @@ kbd {
   height: 30px;
   display: grid;
   place-items: center;
-  border-radius: 12px;
-  background: var(--vice-secondary-container);
-  color: var(--vice-on-secondary-container);
-  font-size: 11px;
+  border-radius: calc(12px * var(--key-radius, 1));
+  background: var(--key-idle-colour, var(--vice-secondary-container));
+  color: var(--key-text-colour, var(--vice-on-secondary-container));
+  font-size: calc(11px * var(--key-label, 1));
   font-weight: 700;
   transition:
+    opacity var(--key-fade, 160ms) ease-out,
     background-color 90ms var(--vice-ease-spring),
     color 90ms var(--vice-ease-spring),
     border-radius 90ms var(--vice-ease-spring),
     transform 90ms var(--vice-ease-spring);
 }
 
+/* Only held keys: idle ones fade out of the panel entirely. */
+.key-overlay[data-pressed-only] .key-cap:not([data-down]) {
+  opacity: 0;
+}
+
 .key-cap[data-down] {
   opacity: 1;
-  background: var(--color-accent);
+  transition-duration: 0ms;
+  background: var(--key-held-colour, var(--color-accent));
   color: var(--color-on-accent);
   border-radius: 7px;
   transform: scale(0.94);

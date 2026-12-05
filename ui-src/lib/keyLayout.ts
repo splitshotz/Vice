@@ -62,7 +62,51 @@ export const BUILTIN_PRESETS: Record<string, string> = {
 };
 export const DEFAULT_KEY_PRESET = 'standard';
 
-export type KeyPreset = {name: string; base: string; keys: string[]};
+export type KeyLook = {
+  panel_opacity: number;
+  key_opacity: number;
+  radius: number;
+  gap: number;
+  label_size: number;
+  panel_color: string;
+  key_color: string;
+  held_color: string;
+  text_color: string;
+  pressed_only: boolean;
+  fade_ms: number;
+};
+
+export type KeyPreset = {name: string; base: string; keys: string[]; look?: Partial<KeyLook>};
+
+/** The overlay's own look, LOOK_DEFAULTS in vice/keys.py. */
+export const LOOK_DEFAULTS: KeyLook = {
+  panel_opacity: 0.88,
+  key_opacity: 1.0,
+  radius: 1.0,
+  gap: 1.0,
+  label_size: 1.0,
+  panel_color: '',
+  key_color: '',
+  held_color: '',
+  text_color: '',
+  pressed_only: false,
+  fade_ms: 160,
+};
+
+/** Only the settings of `look` that differ from the defaults. */
+export function lookOverrides(look: Partial<KeyLook>): Partial<KeyLook> {
+  const out: Record<string, unknown> = {};
+  for (const [name, value] of Object.entries(look)) {
+    if (name in LOOK_DEFAULTS && value !== (LOOK_DEFAULTS as Record<string, unknown>)[name]) out[name] = value;
+  }
+  return out as Partial<KeyLook>;
+}
+
+/** The look in force: defaults, the overlay's, then the chosen preset's own. */
+export function effectiveLook(look: unknown, presets: KeyPreset[], preset: string): KeyLook {
+  const own = presets.find(p => p.name === preset)?.look;
+  return {...LOOK_DEFAULTS, ...((look as Partial<KeyLook>) ?? {}), ...(own ?? {})};
+}
 
 const MOUSE_SUFFIX = '+mouse';
 const KEY_ID = /^[A-Z0-9_]{1,20}$/;

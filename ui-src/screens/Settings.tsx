@@ -35,7 +35,8 @@ import {useAccentChoice} from '../lib/accentChoice';
 import {customAccent as deriveCustom} from '../theme/viceTheme';
 import {AudioTracks, type AudioSource} from '../components/settings/AudioTracks';
 import {KeyPicker} from '../components/settings/KeyPicker';
-import {panelReadsText, presetPanel} from '../lib/keyLayout';
+import {LOOK_DEFAULTS, effectiveLook, lookOverrides, panelReadsText, presetPanel} from '../lib/keyLayout';
+import {KeyLookEditor} from '../components/settings/KeyLookEditor';
 import {KeyPresets} from '../components/settings/KeyPresets';
 
 /** How long Settings' overlay preview stays up unless stopped sooner. */
@@ -1219,43 +1220,42 @@ export function Settings() {
             />
           </Row>
 
-          <Row label={t('settings.keyOverlayPanelOpacity')} help={t('settings.keyOverlayPanelOpacityHelp')}>
-            <Slider
-              label={t('settings.keyOverlayPanelOpacity')}
-              value={draft.keyOverlayPanelOpacity}
-              min={0}
-              max={100}
-              step={5}
-              onChange={keyOverlayPanelOpacity => {
-                update({keyOverlayPanelOpacity});
-                void persistNow(
-                  {overlay: {keys_panel_opacity: keyOverlayPanelOpacity / 100}},
-                  () => undefined,
-                  t('settings.errSaveOverlay'),
+          <KeyLookEditor
+            look={effectiveLook(draft.keyOverlayLook, draft.keyOverlayPresets, draft.keyOverlayPreset)}
+            ownPresetName={ownPreset ? ownPreset.name : null}
+            presetHasLook={Boolean(ownPreset?.look)}
+            onTogglePresetLook={on => {
+              if (!ownPreset) return;
+              const keyOverlayPresets = draft.keyOverlayPresets.map(p => {
+                if (p !== ownPreset) return p;
+                if (on) return {...p, look: {...draft.keyOverlayLook}};
+                const {look: _dropped, ...rest} = p;
+                return rest;
+              });
+              update({keyOverlayPresets});
+              void persistNow({overlay: {key_presets: keyOverlayPresets}}, () => undefined, t('settings.errSaveOverlay'));
+            }}
+            onChange={overrides => {
+              if (ownPreset?.look) {
+                // Only what differs from the overlay's own look is the preset's.
+                const own = lookOverrides({...LOOK_DEFAULTS, ...overrides});
+                const keyOverlayPresets = draft.keyOverlayPresets.map(p =>
+                  p === ownPreset ? {...p, look: own} : p,
                 );
-              }}
-              format={v => `${v}%`}
-            />
-          </Row>
-
-          <Row label={t('settings.keyOverlayKeyOpacity')} help={t('settings.keyOverlayKeyOpacityHelp')}>
-            <Slider
-              label={t('settings.keyOverlayKeyOpacity')}
-              value={draft.keyOverlayKeyOpacity}
-              min={0}
-              max={100}
-              step={5}
-              onChange={keyOverlayKeyOpacity => {
-                update({keyOverlayKeyOpacity});
-                void persistNow(
-                  {overlay: {keys_key_opacity: keyOverlayKeyOpacity / 100}},
-                  () => undefined,
-                  t('settings.errSaveOverlay'),
-                );
-              }}
-              format={v => `${v}%`}
-            />
-          </Row>
+                update({keyOverlayPresets});
+                void persistNow({overlay: {key_presets: keyOverlayPresets}}, () => undefined, t('settings.errSaveOverlay'));
+                return;
+              }
+              update({keyOverlayLook: overrides});
+              void persistNow({overlay: {keys_look: overrides}}, () => undefined, t('settings.errSaveOverlay'));
+            }}
+            monitor={draft.keyOverlayMonitor}
+            monitors={status.key_overlay?.monitors ?? []}
+            onMonitor={keyOverlayMonitor => {
+              update({keyOverlayMonitor});
+              void persistNow({overlay: {keys_monitor: keyOverlayMonitor}}, () => undefined, t('settings.errSaveOverlay'));
+            }}
+          />
 
           <Row label={t('settings.keyOverlayKey')} help={t('settings.keyOverlayKeyHelp')}>
             <div className="key-pair">

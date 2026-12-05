@@ -1,7 +1,7 @@
 import {useEffect, useRef, type CSSProperties, type RefObject} from 'react';
 
 import {t} from '../lib/i18n';
-import {keyLayoutColumns, keyLayoutRows, keysAt, type KeyInterval} from '../lib/keyLayout';
+import {effectiveLook, keyLayoutColumns, keyLayoutRows, keysAt, type KeyInterval, type KeyPreset} from '../lib/keyLayout';
 import {useStore} from '../state/store';
 
 /**
@@ -26,6 +26,13 @@ export function KeyOverlay({
   const hidden = (state.config?.overlay?.keys_hidden ?? []) as string[];
   // Which keyboard the labels are for, from Settings. QWERTY when unset.
   const layout = state.config?.overlay?.keys_layout;
+  // The look in force now; a clip does not keep the look it was recorded with.
+  const ov = (state.config?.overlay ?? {}) as Record<string, unknown>;
+  const look = effectiveLook(
+    ov.keys_look,
+    (Array.isArray(ov.key_presets) ? ov.key_presets : []) as KeyPreset[],
+    String(ov.keys_preset ?? 'standard'),
+  );
 
   useEffect(() => {
     let frame = 0;
@@ -53,11 +60,20 @@ export function KeyOverlay({
       ref={root}
       aria-label={t('viewer.keysAria')}
       role="img"
+      data-pressed-only={look.pressed_only ? '' : undefined}
       style={
         {
           '--cols': columns,
-          '--panel-opacity': `${Math.round(Number(state.config?.overlay?.keys_panel_opacity ?? 0.88) * 100)}%`,
-          '--key-opacity': Number(state.config?.overlay?.keys_key_opacity ?? 1),
+          '--panel-opacity': `${Math.round(look.panel_opacity * 100)}%`,
+          '--key-opacity': look.key_opacity,
+          '--key-radius': look.radius,
+          '--key-gap': look.gap,
+          '--key-label': look.label_size,
+          '--key-fade': `${look.fade_ms}ms`,
+          ...(look.panel_color ? {'--key-panel-colour': look.panel_color} : {}),
+          ...(look.key_color ? {'--key-idle-colour': look.key_color} : {}),
+          ...(look.held_color ? {'--key-held-colour': look.held_color} : {}),
+          ...(look.text_color ? {'--key-text-colour': look.text_color} : {}),
         } as CSSProperties
       }
       data-wide={columns > 11 ? '' : undefined}>

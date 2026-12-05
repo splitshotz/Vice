@@ -62,7 +62,7 @@ from .runtime import actual_home_dir, load_user_systemd_env, resolve_path, sessi
 log = logging.getLogger("vice.share")
 
 # Config maps whose keys are user data rather than field names.
-FREE_MAP_KEYS = frozenset({"audio_track_volumes"})
+FREE_MAP_KEYS = frozenset({"audio_track_volumes", "keys_look"})
 UI_VERSION_TOKEN = "__VICE_VERSION__"
 
 
@@ -2889,8 +2889,8 @@ class ShareServer:
                  if self.cfg.overlay.keys_preset in keystore.BUILTIN_PRESETS
                  else [k for k in self.cfg.overlay.keys_hidden if k in keystore.MOUSE_KEYS]),
                 self.cfg.overlay.keys_layout,
-                {"panel_opacity": self.cfg.overlay.keys_panel_opacity,
-                 "key_opacity": self.cfg.overlay.keys_key_opacity})
+                keystore.effective_look(self.cfg.overlay.keys_look, self.cfg.overlay.key_presets,
+                                        self.cfg.overlay.keys_preset))
         try:
             cmd = build_export_cmd(project, sources, tmp,
                                    accent=accent,

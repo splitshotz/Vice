@@ -37,6 +37,8 @@ class KeyOverlayHost:
         self._place: dict = {}
         self._accent = ""
         self._look: dict = {}
+        # Monitors the overlay found the last time it ran, for Settings.
+        self.monitors: list[dict] = []
         self._hidden: list[str] = []
         self._layout = DEFAULT_KEY_LAYOUT
         self._key_set = DEFAULT_KEY_SET
@@ -51,7 +53,10 @@ class KeyOverlayHost:
         return self._proc is not None and self._proc.returncode is None
 
     def state(self) -> dict:
-        return {"running": self.running, "error": self.error, "moving": self._moving}
+        state = {"running": self.running, "error": self.error, "moving": self._moving}
+        if self.monitors:
+            state["monitors"] = self.monitors
+        return state
 
     async def sync(self, enabled: bool, place: dict, accent: str, hidden: Iterable[str] = (),
                    layout: str = DEFAULT_KEY_LAYOUT, key_set: str = DEFAULT_KEY_SET,
@@ -65,7 +70,7 @@ class KeyOverlayHost:
         self._layout = layout
         self._key_set = key_set
         changed_place = place != self._place
-        look = {k: v for k, v in (look or {}).items() if v is not None}
+        look = dict(look or {})
         changed_accent = accent != self._accent or look != self._look
         self._look = look
         changed_hidden = sorted(hidden) != self._hidden
@@ -87,7 +92,10 @@ class KeyOverlayHost:
             self._send(self._layout_message())
 
     def _style_message(self) -> dict:
-        return {"t": "style", "accent": self._accent, **self._look}
+        message = {"t": "style", "accent": self._accent}
+        if self._look:
+            message["look"] = self._look
+        return message
 
     def _layout_message(self) -> dict:
         message = {"t": "layout", "name": self._layout}
@@ -188,6 +196,10 @@ class KeyOverlayHost:
                 continue
             if message.get("t") == "moved":
                 self._on_moved(int(message.get("x", 0)), int(message.get("y", 0)))
+            elif message.get("t") == "monitors":
+                listed = message.get("list")
+                self.monitors = [m for m in listed if isinstance(m, dict)] if isinstance(listed, list) else []
+                self._on_state()
             elif message.get("t") == "error":
                 self.error = str(message.get("reason") or "crashed")
         code = await proc.wait()

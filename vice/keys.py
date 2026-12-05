@@ -229,6 +229,67 @@ def key_set_keys(name: object = DEFAULT_KEY_SET) -> frozenset[str]:
                      for key, _label, _span in row if key is not None)
 
 
+# How the panel looks. Every value has a default that is the overlay's own
+# look, so an empty look changes nothing. Colours are "#rrggbb", or "" for
+# the theme's own.
+LOOK_DEFAULTS: dict = {
+    "panel_opacity": 0.88,   # the panel behind the keys, 0 to 1
+    "key_opacity": 1.0,      # idle keys, 0 to 1; a held key is always solid
+    "radius": 1.0,           # corner roundness, times the usual
+    "gap": 1.0,              # space between keys, times the usual
+    "label_size": 1.0,       # key labels, times the usual
+    "panel_color": "",
+    "key_color": "",
+    "held_color": "",
+    "text_color": "",
+    "pressed_only": False,   # show a key only while it is held
+    "fade_ms": 160,          # how long a released key takes to fade back
+}
+_LOOK_RANGES = {"panel_opacity": (0.0, 1.0), "key_opacity": (0.0, 1.0), "radius": (0.0, 2.0),
+                "gap": (0.0, 3.0), "label_size": (0.5, 2.0), "fade_ms": (0, 3000)}
+_COLOUR = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def normalize_look(raw: object) -> dict:
+    """Only the look settings that differ from the defaults, each valid. An
+    empty dict is the default look."""
+    out: dict = {}
+    if not isinstance(raw, dict):
+        return out
+    for name, default in LOOK_DEFAULTS.items():
+        if name not in raw:
+            continue
+        value = raw[name]
+        if isinstance(default, bool):
+            value = bool(value)
+        elif isinstance(default, str):
+            value = str(value or "").strip().lower()
+            if value and not _COLOUR.match(value):
+                continue
+        else:
+            try:
+                lo, hi = _LOOK_RANGES[name]
+                value = type(default)(max(lo, min(float(value), hi)))
+            except (TypeError, ValueError):
+                continue
+            if isinstance(value, float):
+                value = round(value, 2)
+        if value != default:
+            out[name] = value
+    return out
+
+
+def effective_look(look: object, presets: Iterable[dict] = (), preset: object = None) -> dict:
+    """The look in force: the defaults, the overlay's own look over them, and
+    the preset's own look over that when the chosen preset has one."""
+    merged = {**LOOK_DEFAULTS, **normalize_look(look)}
+    name = str(preset or "").strip()
+    for item in presets:
+        if isinstance(item, dict) and str(item.get("name", "")).strip() == name:
+            merged.update(normalize_look(item.get("look")))
+    return merged
+
+
 def normalize_presets(raw: object) -> list[dict]:
     """User key presets as {"name", "base", "keys"}: named, unique by name,
     never named like a built-in, keys as panel ids."""
@@ -244,7 +305,11 @@ def normalize_presets(raw: object) -> list[dict]:
         base = str(item.get("base", "none")).strip().lower()
         if base not in KEY_SETS:
             base = "none"
-        out.append({"name": name, "base": base, "keys": normalize_preset_keys(item.get("keys"))})
+        entry = {"name": name, "base": base, "keys": normalize_preset_keys(item.get("keys"))}
+        # A preset's own look, over the overlay's; absent means the overlay's.
+        if isinstance(item.get("look"), dict):
+            entry["look"] = normalize_look(item["look"])
+        out.append(entry)
         seen.add(name.lower())
     return out
 

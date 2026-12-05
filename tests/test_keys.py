@@ -703,23 +703,68 @@ class PresetHiddenKeysTests(unittest.TestCase):
 
 
 class OverlayLookTests(unittest.TestCase):
-    def test_defaults_are_the_old_look_and_bad_values_are_clamped(self):
+    """The overlay's look: every default is the look it always had."""
+
+    def test_an_empty_look_is_the_old_one(self):
+        from vice.config import Config
+        cfg = Config()
+        self.assertEqual((cfg.overlay.keys_look, cfg.overlay.keys_monitor), ({}, ""))
+        look = keys.effective_look(cfg.overlay.keys_look)
+        self.assertEqual(look, keys.LOOK_DEFAULTS)
+        self.assertEqual((look["panel_opacity"], look["key_opacity"], look["fade_ms"]), (0.88, 1.0, 160))
+
+    def test_bad_values_are_clamped_or_dropped_and_defaults_left_out(self):
+        self.assertEqual(keys.normalize_look({
+            "radius": 9, "gap": -1, "label_size": "2", "panel_opacity": 0.88,
+            "key_color": "red", "held_color": "#ABCDEF", "pressed_only": 1,
+            "fade_ms": 99999, "unknown": 1}),
+            {"radius": 2.0, "gap": 0.0, "label_size": 2.0, "held_color": "#abcdef",
+             "pressed_only": True, "fade_ms": 3000})
+        self.assertEqual(keys.normalize_look("nonsense"), {})
+
+    def test_a_preset_look_goes_over_the_overlays(self):
+        presets = keys.normalize_presets([{"name": "Mine", "keys": ["W"], "look": {"gap": 0.5}}])
+        self.assertEqual(presets[0]["look"], {"gap": 0.5})
+        look = keys.effective_look({"gap": 2, "radius": 0.5}, presets, "Mine")
+        self.assertEqual((look["gap"], look["radius"]), (0.5, 0.5))
+        self.assertEqual(keys.effective_look({"gap": 2}, presets, "standard")["gap"], 2.0)
+
+    def test_the_monitor_setting_is_checked(self):
         from vice.config import Config, normalize_overlay
         cfg = Config()
-        self.assertEqual((cfg.overlay.keys_panel_opacity, cfg.overlay.keys_key_opacity), (0.88, 1.0))
-        cfg.overlay.keys_panel_opacity, cfg.overlay.keys_key_opacity = 7, "x"
-        normalize_overlay(cfg)
-        self.assertEqual((cfg.overlay.keys_panel_opacity, cfg.overlay.keys_key_opacity), (1.0, 1.0))
+        for raw, expected in (("1920,0", "1920,0"), ("-1280,0", "-1280,0"), ("DP-1", ""), (None, "")):
+            cfg.overlay.keys_monitor = raw
+            normalize_overlay(cfg)
+            self.assertEqual(cfg.overlay.keys_monitor, expected, raw)
 
     def test_the_look_reaches_the_drawing(self):
         try:
             from vice import key_overlay
         except ImportError:
             self.skipTest("overlay module not importable")
-        plain = key_overlay.with_look({})
-        self.assertEqual((plain["panelOpacity"], plain["keyOpacity"]), (0.88, 1.0))
-        faint = key_overlay.with_look({}, 0.2, "nonsense")
-        self.assertEqual((faint["panelOpacity"], faint["keyOpacity"]), (0.2, 1.0))
+        plain = key_overlay.with_look({"surfaceLow": "#111111"})
+        self.assertEqual(plain["look"], keys.LOOK_DEFAULTS)
+        self.assertEqual(plain["surfaceLow"], "#111111")
+        own = key_overlay.with_look({"surfaceLow": "#111111"}, {"panel_color": "#222222", "gap": 2})
+        self.assertEqual((own["surfaceLow"], own["look"]["gap"]), ("#222222", 2.0))
+        # More space between keys makes the panel bigger; the default does not move it.
+        self.assertEqual(key_overlay.panel_size(1.0, "compact", 1.0), key_overlay.panel_size(1.0))
+        self.assertGreater(key_overlay.panel_size(1.0, "compact", 2.0)[0], key_overlay.panel_size(1.0)[0])
+
+    def test_pressed_only_and_colours_draw(self):
+        try:
+            import cairo
+            from vice import key_overlay
+        except ImportError:
+            self.skipTest("cairo not importable")
+        scheme = key_overlay.with_look(key_overlay.ramp_for(""), {"pressed_only": True, "panel_opacity": 0})
+        w, h = key_overlay.panel_size(1.0)
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+        key_overlay.draw(cairo.Context(surface), scheme, 1.0, {})
+        # Nothing held and no panel: the whole surface is see-through.
+        self.assertFalse(any(surface.get_data()[3::4]))
+        key_overlay.draw(cairo.Context(surface), scheme, 1.0, {"W": 1.0})
+        self.assertTrue(any(surface.get_data()[3::4]))
 
 
 class OverlayPreviewTests(unittest.IsolatedAsyncioTestCase):
@@ -752,3 +797,32 @@ class OverlayPreviewTests(unittest.IsolatedAsyncioTestCase):
         daemon._on_key_event("KEY_W", True)
         daemon.key_overlay.key.assert_called_once_with("W", True)
         self.assertEqual(daemon.key_ring.intervals(0, 10 ** 13), [])
+
+
+class OverlayHostLookTests(unittest.IsolatedAsyncioTestCase):
+    async def test_style_and_place_carry_the_look_and_monitor_only_when_set(self):
+        from vice.overlay_host import KeyOverlayHost
+        host = KeyOverlayHost(lambda x, y: None, lambda: None)
+        sent: list = []
+        host._send = sent.append
+        host._proc = mock.Mock(returncode=None)
+        await host.sync(True, {"position": "bottom-left"}, "#8ab9f3")
+        await host.sync(True, {"position": "bottom-left", "monitor": "1920,0"}, "#8ab9f3", (), "qwerty",
+                        "compact", {"gap": 2.0})
+        self.assertIn({"t": "place", "position": "bottom-left", "monitor": "1920,0"}, sent)
+        self.assertIn({"t": "style", "accent": "#8ab9f3", "look": {"gap": 2.0}}, sent)
+
+
+class LookParityTests(unittest.TestCase):
+    def test_the_web_ui_has_the_same_look_defaults(self):
+        import re
+        root = Path(__file__).resolve().parents[1]
+        ts = (root / "ui-src" / "lib" / "keyLayout.ts").read_text()
+        block = re.search(r"export const LOOK_DEFAULTS: KeyLook = \{(.*?)\};", ts, re.S).group(1)
+        parsed = {}
+        for name, value in re.findall(r"(\w+): ([^,\n]+),", block):
+            value = value.strip()
+            parsed[name] = (value == "true" if value in ("true", "false")
+                            else value.strip("'") if value.startswith("'") else float(value))
+        self.assertEqual(parsed, {k: (float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v)
+                                  for k, v in keys.LOOK_DEFAULTS.items()})

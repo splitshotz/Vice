@@ -49,6 +49,7 @@ from .config import (
 )
 from .hotkey import HotkeyListener, can_access_hotkeys, list_available_keys
 from .keys import (BUILTIN_PRESETS as BUILTIN_KEY_PRESETS, MOUSE_KEYS, KeyRing, key_set_keys,
+                   effective_look as effective_key_look, normalize_look as normalize_key_look,
                    preset_panel as key_preset_panel, save_sidecar as save_key_sidecar)
 from .media import cleanup_temp_files, probe_media
 from .overlay_host import KeyOverlayHost
@@ -1470,15 +1471,17 @@ class ViceDaemon:
         self._sync_key_focus_loop(reading and ov.keys_game_only)
         place = {"position": ov.keys_position, "x": ov.keys_x, "y": ov.keys_y,
                  "scale": ov.keys_scale}
+        if ov.keys_monitor:
+            place["monitor"] = ov.keys_monitor
         await self.key_overlay.sync(showing, place, self.cfg.sharing.embed_color, self._key_hidden(),
                                     ov.keys_layout, self._key_panel(), self._key_look())
 
     def _key_look(self) -> Optional[dict]:
-        """The overlay's opacities, or None while they are the defaults."""
+        """The look in force (the overlay's, or the chosen preset's own), only
+        what differs from the defaults; None when nothing does."""
         ov = self.cfg.overlay
-        if (ov.keys_panel_opacity, ov.keys_key_opacity) == (0.88, 1.0):
-            return None
-        return {"panel_opacity": ov.keys_panel_opacity, "key_opacity": ov.keys_key_opacity}
+        look = normalize_key_look(effective_key_look(ov.keys_look, ov.key_presets, ov.keys_preset))
+        return look or None
 
     def _key_previewing(self) -> bool:
         return getattr(self, "_key_preview_until", 0.0) > time.monotonic()

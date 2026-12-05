@@ -1038,3 +1038,35 @@ select option {
   align-items: center;
   gap: 8px;
 }
+
+.key-look-colours {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+}
+
+.key-look-colour {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.key-look-colour span {
+  flex: 1;
+}
+
+.key-look-colour input[type='color'] {
+  width: 36px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  cursor: pointer;
+}
+
+/* A colour left to the theme shows dimmed, so it does not read as chosen. */
+.key-look-colour input[data-theme] {
+  opacity: 0.4;
+}

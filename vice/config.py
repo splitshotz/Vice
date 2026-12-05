@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import logging
 import sys
 from pathlib import Path
@@ -21,7 +22,7 @@ else:
 import tomli_w
 
 from .keys import (BUILTIN_PRESETS, DEFAULT_KEY_LAYOUT, DEFAULT_KEY_PRESET, KEY_LAYOUTS,
-                   LAYOUT_KEYS, normalize_presets)
+                   LAYOUT_KEYS, normalize_look, normalize_presets)
 from .runtime import actual_home_dir, resolve_path
 
 CONFIG_DIR = actual_home_dir() / ".config" / "vice"
@@ -342,10 +343,14 @@ class OverlayConfig:
     # Read keys only while a recognised game has focus, the same detection
     # that tags clips. Off reads them everywhere, as before.
     keys_game_only: bool = False
-    # How see-through the panel's background and its idle keys are, 0 to 1.
-    # A held key always shows solid. The defaults are the overlay's own look.
-    keys_panel_opacity: float = 0.88
-    keys_key_opacity: float = 1.0
+    # How the panel looks, only what differs from the defaults (keys.py
+    # LOOK_DEFAULTS): panel_opacity, key_opacity, radius, gap, label_size,
+    # panel_color, key_color, held_color, text_color, pressed_only, fade_ms.
+    # A preset of your own can carry its own "look" over this one.
+    keys_look: dict = field(default_factory=dict)
+    # Which monitor the panel goes on: "" puts it where it always went,
+    # otherwise the monitor's top-left corner, "x,y", as the overlay lists it.
+    keys_monitor: str = ""
 
 
 @dataclass
@@ -542,11 +547,9 @@ def normalize_overlay(cfg: "Config") -> None:
         preset = DEFAULT_KEY_PRESET
     ov.keys_preset = preset
     ov.keys_mouse = bool(ov.keys_mouse)
-    for name, default in (("keys_panel_opacity", 0.88), ("keys_key_opacity", 1.0)):
-        try:
-            setattr(ov, name, round(max(0.0, min(float(getattr(ov, name)), 1.0)), 2))
-        except (TypeError, ValueError):
-            setattr(ov, name, default)
+    ov.keys_look = normalize_look(ov.keys_look)
+    monitor = str(ov.keys_monitor or "").strip()
+    ov.keys_monitor = monitor if re.match(r"^-?\d+,-?\d+$", monitor) else ""
     ov.keys_game_only = bool(ov.keys_game_only)
 
 
