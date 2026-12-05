@@ -1321,3 +1321,16 @@ kbd {
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* The key panel as an export burns it in, laid over the picture. */
+.key-panel-images {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.key-panel-images img {
+  position: absolute;
+  display: block;
+  image-rendering: auto;
+}

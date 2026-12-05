@@ -20,6 +20,7 @@ import {usePlaylistToggleItems} from '../state/playlistItems';
 import {GameTagModal} from './GameTagModal';
 import {KeyOverlay} from './KeyOverlay';
 import {QuickExport} from './QuickExport';
+import {KeyPanelImages} from './KeyPanelImages';
 import type {KeyInterval} from '../lib/keyLayout';
 import {InlineRename} from './InlineRename';
 import {t, tNode} from '../lib/i18n';
@@ -151,6 +152,11 @@ export function Viewer(props: ViewerProps) {
   const [keysShown, setKeysShown] = useState(storedKeysShown);
   const [keyIntervals, setKeyIntervals] = useState<KeyInterval[] | null>(null);
   const [keySet, setKeySet] = useState<string>('compact');
+  // The viewer shows the panel an export burns in; its own drawing is the
+  // fallback for when the daemon cannot draw that.
+  const [panelImagesFailed, setPanelImagesFailed] = useState(false);
+  const onPanelImagesFailed = useCallback(() => setPanelImagesFailed(true), []);
+  useEffect(() => setPanelImagesFailed(false), [clip?.slug]);
 
   const index = clip ? clips.findIndex(c => c.slug === clip.slug) : -1;
   const open = props.clip !== null;
@@ -682,7 +688,16 @@ export function Viewer(props: ViewerProps) {
             ) : null}
 
             {keyIntervals && keysShown && !failed ? (
-              <KeyOverlay video={videoRef} intervals={keyIntervals} keySet={keySet} />
+              panelImagesFailed ? (
+                <KeyOverlay video={videoRef} intervals={keyIntervals} keySet={keySet} />
+              ) : (
+                <KeyPanelImages
+                  video={videoRef}
+                  slug={clip.slug}
+                  intervals={keyIntervals}
+                  onUnavailable={onPanelImagesFailed}
+                />
+              )
             ) : null}
 
             {failed ? (

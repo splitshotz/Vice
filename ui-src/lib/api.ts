@@ -139,6 +139,11 @@ export const api = {
     );
     return {keys: res.keys, set: res.set ?? 'compact'};
   },
+  /** The key panel as an export draws it into this clip, for the viewer. */
+  clipKeyPanel: (slug: string, accent: string) =>
+    request<import('../components/KeyPanelImages').KeyPanelRender>(
+      `/api/clips/${enc(slug)}/keys/panel?accent=${encodeURIComponent(accent)}`,
+    ),
   moveKeyOverlay: (on: boolean) => post<{ok: boolean}>('/api/overlay/move', {on}),
   /** Show the overlay for `seconds` without turning it on, or stop early. */
   previewKeyOverlay: (on: boolean, seconds: number, overlay?: Record<string, unknown>) =>
