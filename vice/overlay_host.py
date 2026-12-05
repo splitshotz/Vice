@@ -36,6 +36,7 @@ class KeyOverlayHost:
         self._wanted = False
         self._place: dict = {}
         self._accent = ""
+        self._look: dict = {}
         self._hidden: list[str] = []
         self._layout = DEFAULT_KEY_LAYOUT
         self._key_set = DEFAULT_KEY_SET
@@ -53,8 +54,10 @@ class KeyOverlayHost:
         return {"running": self.running, "error": self.error, "moving": self._moving}
 
     async def sync(self, enabled: bool, place: dict, accent: str, hidden: Iterable[str] = (),
-                   layout: str = DEFAULT_KEY_LAYOUT, key_set: str = DEFAULT_KEY_SET) -> None:
-        """Bring the overlay in line with the settings."""
+                   layout: str = DEFAULT_KEY_LAYOUT, key_set: str = DEFAULT_KEY_SET,
+                   look: Optional[dict] = None) -> None:
+        """Bring the overlay in line with the settings. *look* carries the
+        panel_opacity and key_opacity settings; unset means the defaults."""
         self._wanted = enabled
         layout = normalize_key_layout(layout)
         key_set = normalize_key_set(key_set)
@@ -62,7 +65,9 @@ class KeyOverlayHost:
         self._layout = layout
         self._key_set = key_set
         changed_place = place != self._place
-        changed_accent = accent != self._accent
+        look = {k: v for k, v in (look or {}).items() if v is not None}
+        changed_accent = accent != self._accent or look != self._look
+        self._look = look
         changed_hidden = sorted(hidden) != self._hidden
         self._place, self._accent, self._hidden = dict(place), accent, sorted(hidden)
         if not enabled:
@@ -75,11 +80,14 @@ class KeyOverlayHost:
         if changed_place:
             self._send({"t": "place", **self._place})
         if changed_accent:
-            self._send({"t": "style", "accent": self._accent})
+            self._send(self._style_message())
         if changed_hidden:
             self._send({"t": "hide", "keys": self._hidden})
         if changed_layout:
             self._send(self._layout_message())
+
+    def _style_message(self) -> dict:
+        return {"t": "style", "accent": self._accent, **self._look}
 
     def _layout_message(self) -> dict:
         message = {"t": "layout", "name": self._layout}
@@ -129,7 +137,7 @@ class KeyOverlayHost:
             self._on_state()
             return
         self.error = None
-        self._send({"t": "style", "accent": self._accent})
+        self._send(self._style_message())
         self._send({"t": "place", **self._place})
         if self._hidden:
             self._send({"t": "hide", "keys": self._hidden})

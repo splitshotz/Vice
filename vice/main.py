@@ -209,6 +209,10 @@ class ViceDaemon:
         # kept by _key_focus_loop. Keys are dropped while it is False.
         self._key_game_focused = False
         self._key_focus_task: Optional[asyncio.Task] = None
+        # Settings' "Preview" shows the overlay for a while without turning
+        # overlay.keys on; time.monotonic() when it ends, 0 when off.
+        self._key_preview_until = 0.0
+        self._key_preview_task: Optional[asyncio.Task] = None
         self.key_overlay = KeyOverlayHost(self._on_key_overlay_moved, self._on_key_overlay_state)
         self.voice = VoiceListener(on_trigger=self._handle_clip_hotkey)
         self.hotkeys_available = can_access_hotkeys()
@@ -301,6 +305,7 @@ class ViceDaemon:
             self.share.get_status_cb   = self._get_status
             self.share.apply_config_cb = self._apply_live_config
             self.share.key_overlay_move_cb = self.key_overlay.set_moving
+            self.share.key_overlay_preview_cb = self.set_key_preview
             self.share.install_gsr_cb = self._install_gsr
             try:
                 await self.share.start()
@@ -1434,6 +1439,11 @@ class ViceDaemon:
         if self.key_ring is None:
             return
         if self.cfg.overlay.keys_game_only and not self._key_game_focused:
+            if self._key_previewing():
+                # Light the preview, but keep nothing from outside a game.
+                key = self.key_ring.peek(evdev_name)
+                if key is not None:
+                    self.key_overlay.key(key, down)
             return
         change = self.key_ring.record(evdev_name, down)
         if change is not None:
@@ -1441,7 +1451,8 @@ class ViceDaemon:
 
     async def _sync_key_overlay(self) -> None:
         ov = self.cfg.overlay
-        if ov.keys or ov.keys_in_clips:
+        showing = ov.keys or self._key_previewing()
+        if showing or ov.keys_in_clips:
             # Long enough to cover a clip cut from the end of the buffer.
             horizon = float(self.cfg.recording.buffer_duration) + 10 if ov.keys_in_clips else 0.0
             if self.key_ring is None:
@@ -1459,8 +1470,37 @@ class ViceDaemon:
         self._sync_key_focus_loop(reading and ov.keys_game_only)
         place = {"position": ov.keys_position, "x": ov.keys_x, "y": ov.keys_y,
                  "scale": ov.keys_scale}
-        await self.key_overlay.sync(ov.keys, place, self.cfg.sharing.embed_color, self._key_hidden(),
-                                    ov.keys_layout, self._key_panel())
+        await self.key_overlay.sync(showing, place, self.cfg.sharing.embed_color, self._key_hidden(),
+                                    ov.keys_layout, self._key_panel(), self._key_look())
+
+    def _key_look(self) -> Optional[dict]:
+        """The overlay's opacities, or None while they are the defaults."""
+        ov = self.cfg.overlay
+        if (ov.keys_panel_opacity, ov.keys_key_opacity) == (0.88, 1.0):
+            return None
+        return {"panel_opacity": ov.keys_panel_opacity, "key_opacity": ov.keys_key_opacity}
+
+    def _key_previewing(self) -> bool:
+        return getattr(self, "_key_preview_until", 0.0) > time.monotonic()
+
+    async def set_key_preview(self, on: bool, seconds: float = 30.0) -> None:
+        """Show the overlay for *seconds* (Settings' Preview), or stop."""
+        task = getattr(self, "_key_preview_task", None)
+        if task is not None and not task.done():
+            task.cancel()
+        self._key_preview_until = time.monotonic() + max(1.0, min(seconds, 300.0)) if on else 0.0
+        await self._sync_key_overlay()
+        if on:
+            async def _end() -> None:
+                try:
+                    await asyncio.sleep(max(0.0, self._key_preview_until - time.monotonic()))
+                except asyncio.CancelledError:
+                    return
+                self._key_preview_until = 0.0
+                await self._sync_key_overlay()
+                if self.share:
+                    await self.share.broadcast({"type": "overlay_preview", "on": False})
+            self._key_preview_task = asyncio.create_task(_end())
 
     def _key_panel(self) -> str:
         ov = self.cfg.overlay

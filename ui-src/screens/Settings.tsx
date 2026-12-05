@@ -37,6 +37,9 @@ import {AudioTracks, type AudioSource} from '../components/settings/AudioTracks'
 import {KeyPicker} from '../components/settings/KeyPicker';
 import {panelReadsText, presetPanel} from '../lib/keyLayout';
 import {KeyPresets} from '../components/settings/KeyPresets';
+
+/** How long Settings' overlay preview stays up unless stopped sooner. */
+const PREVIEW_SECONDS = 30;
 import {SoundPackPicker} from '../components/settings/SoundPackPicker';
 import {KeyCapture} from '../components/settings/KeyCapture';
 import {
@@ -75,6 +78,13 @@ export function Settings() {
   const {choose, chooseCustom, chooseMatugen, seed} = useAccentChoice();
   const matugenColors = state.matugen;
   const [picking, setPicking] = useState(false);
+  // Settings' overlay preview, which the daemon ends by itself after a while.
+  const [previewing, setPreviewing] = useState(false);
+  useEffect(() => {
+    if (!previewing) return;
+    const timer = window.setTimeout(() => setPreviewing(false), PREVIEW_SECONDS * 1000);
+    return () => window.clearTimeout(timer);
+  }, [previewing]);
   const customBase = seed ? deriveCustom(seed).ramp.base : null;
   const {config, accent, status} = state;
 
@@ -1180,6 +1190,20 @@ export function Settings() {
                 }}>
                 {status.key_overlay?.moving ? t('settings.overlayDoneMoving') : t('settings.overlayMove')}
               </button>
+              <button
+                type="button"
+                className={previewing ? 'btn btn-sm' : 'btn btn-quiet btn-sm'}
+                title={t('settings.overlayPreviewHelp')}
+                onClick={() => {
+                  const on = !previewing;
+                  setPreviewing(on);
+                  void api.previewKeyOverlay(on, PREVIEW_SECONDS).catch(err => {
+                    setPreviewing(false);
+                    fail(t('settings.errSaveOverlay'), err);
+                  });
+                }}>
+                {previewing ? t('settings.overlayPreviewStop') : t('settings.overlayPreview')}
+              </button>
             </div>
           </Row>
 
@@ -1191,6 +1215,44 @@ export function Settings() {
               max={200}
               step={10}
               onChange={keyOverlayScale => update({keyOverlayScale})}
+              format={v => `${v}%`}
+            />
+          </Row>
+
+          <Row label={t('settings.keyOverlayPanelOpacity')} help={t('settings.keyOverlayPanelOpacityHelp')}>
+            <Slider
+              label={t('settings.keyOverlayPanelOpacity')}
+              value={draft.keyOverlayPanelOpacity}
+              min={0}
+              max={100}
+              step={5}
+              onChange={keyOverlayPanelOpacity => {
+                update({keyOverlayPanelOpacity});
+                void persistNow(
+                  {overlay: {keys_panel_opacity: keyOverlayPanelOpacity / 100}},
+                  () => undefined,
+                  t('settings.errSaveOverlay'),
+                );
+              }}
+              format={v => `${v}%`}
+            />
+          </Row>
+
+          <Row label={t('settings.keyOverlayKeyOpacity')} help={t('settings.keyOverlayKeyOpacityHelp')}>
+            <Slider
+              label={t('settings.keyOverlayKeyOpacity')}
+              value={draft.keyOverlayKeyOpacity}
+              min={0}
+              max={100}
+              step={5}
+              onChange={keyOverlayKeyOpacity => {
+                update({keyOverlayKeyOpacity});
+                void persistNow(
+                  {overlay: {keys_key_opacity: keyOverlayKeyOpacity / 100}},
+                  () => undefined,
+                  t('settings.errSaveOverlay'),
+                );
+              }}
               format={v => `${v}%`}
             />
           </Row>

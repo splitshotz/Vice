@@ -700,3 +700,55 @@ class PresetHiddenKeysTests(unittest.TestCase):
         daemon.cfg.overlay.key_presets = [{"name": "Mine", "base": "full", "keys": ["W", "I"]}]
         daemon.cfg.overlay.keys_preset = "Mine"
         self.assertEqual(daemon._key_hidden(), ["MOUSE_BACK"])
+
+
+class OverlayLookTests(unittest.TestCase):
+    def test_defaults_are_the_old_look_and_bad_values_are_clamped(self):
+        from vice.config import Config, normalize_overlay
+        cfg = Config()
+        self.assertEqual((cfg.overlay.keys_panel_opacity, cfg.overlay.keys_key_opacity), (0.88, 1.0))
+        cfg.overlay.keys_panel_opacity, cfg.overlay.keys_key_opacity = 7, "x"
+        normalize_overlay(cfg)
+        self.assertEqual((cfg.overlay.keys_panel_opacity, cfg.overlay.keys_key_opacity), (1.0, 1.0))
+
+    def test_the_look_reaches_the_drawing(self):
+        try:
+            from vice import key_overlay
+        except ImportError:
+            self.skipTest("overlay module not importable")
+        plain = key_overlay.with_look({})
+        self.assertEqual((plain["panelOpacity"], plain["keyOpacity"]), (0.88, 1.0))
+        faint = key_overlay.with_look({}, 0.2, "nonsense")
+        self.assertEqual((faint["panelOpacity"], faint["keyOpacity"]), (0.2, 1.0))
+
+
+class OverlayPreviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_preview_shows_the_overlay_without_turning_it_on(self):
+        from vice.config import Config
+        from vice.main import ViceDaemon
+        daemon = ViceDaemon.__new__(ViceDaemon)
+        daemon.cfg = Config()
+        daemon.key_ring = None
+        daemon.share = None
+        daemon.hotkeys = mock.Mock()
+        daemon.key_overlay = mock.Mock(sync=mock.AsyncMock())
+        await daemon.set_key_preview(True, 0.05)
+        self.assertTrue(daemon.key_overlay.sync.await_args.args[0])
+        self.assertFalse(daemon.cfg.overlay.keys)
+        await asyncio.sleep(1.2)   # previews last at least a second
+        self.assertFalse(daemon.key_overlay.sync.await_args.args[0])
+        self.assertIsNone(daemon.key_ring)
+
+    async def test_a_preview_outside_a_game_lights_keys_but_keeps_none(self):
+        from vice.config import Config
+        from vice.main import ViceDaemon
+        daemon = ViceDaemon.__new__(ViceDaemon)
+        daemon.cfg = Config()
+        daemon.cfg.overlay.keys_game_only = True
+        daemon._key_game_focused = False
+        daemon._key_preview_until = 10 ** 12
+        daemon.key_ring = keys.KeyRing(60)
+        daemon.key_overlay = mock.Mock()
+        daemon._on_key_event("KEY_W", True)
+        daemon.key_overlay.key.assert_called_once_with("W", True)
+        self.assertEqual(daemon.key_ring.intervals(0, 10 ** 13), [])

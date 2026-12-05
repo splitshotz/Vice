@@ -34,7 +34,7 @@ import tempfile
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Coroutine, Iterable, Optional
+from typing import Awaitable, Callable, Coroutine, Iterable, Optional
 from urllib.parse import quote, urlsplit
 
 from importlib.resources import files as _pkg_files
@@ -570,7 +570,8 @@ def _trimmed_copy_path(path: Path) -> Path:
 
 
 def _key_burn_for(project: dict, sources: dict, work: Path, accent: str,
-                  hidden: Iterable[str] = (), layout: str = "qwerty") -> Optional[KeyBurn]:
+                  hidden: Iterable[str] = (), layout: str = "qwerty",
+                  look: Optional[dict] = None) -> Optional[KeyBurn]:
     """The keyboard panel for an export, or None when no clip in it has keys
     or the panel cannot be drawn here."""
     intervals = {}
@@ -588,7 +589,8 @@ def _key_burn_for(project: dict, sources: dict, work: Path, accent: str,
     _, height, _ = canvas_for(project, sources)
     try:
         from .key_overlay import render_burn_assets
-        assets = render_burn_assets(work, accent, max(0.5, height / 1080), hidden, layout, key_set)
+        assets = render_burn_assets(work, accent, max(0.5, height / 1080), hidden, layout, key_set,
+                                    look)
     except Exception as exc:  # pycairo missing, or a drawing failure
         log.warning("Exporting without the keyboard panel: %s", exc)
         return None
@@ -1201,6 +1203,8 @@ class ShareServer:
         self.apply_config_cb: Optional[Callable[[], Coroutine]] = None
         # Injected so Settings can put the keyboard overlay into move mode.
         self.key_overlay_move_cb: Optional[Callable[[bool], None]] = None
+        # Settings' "Preview": (on, seconds) shows the overlay for a while.
+        self.key_overlay_preview_cb: Optional[Callable[[bool, float], Awaitable[None]]] = None
         # Starts installing the GSR Flatpak (Vice Flatpak only); False when it cannot.
         self.install_gsr_cb: Optional[Callable[[], bool]] = None
 
@@ -1250,6 +1254,7 @@ class ShareServer:
         r.add_get("/api/clips/{slug}/highlights",         self._api_get_highlights)
         r.add_get("/api/clips/{slug}/keys",               self._api_get_keys)
         r.add_post("/api/overlay/move",                   self._api_overlay_move)
+        r.add_post("/api/overlay/preview",                self._api_overlay_preview)
         r.add_post("/api/recorder/install-gsr",           self._api_install_gsr)
         r.add_post("/api/clips/{slug}/highlights",        self._api_add_highlight)
         r.add_patch("/api/clips/{slug}/highlights/{hid}", self._api_patch_highlight)
@@ -1587,6 +1592,17 @@ class ShareServer:
         if self.key_overlay_move_cb is None:
             return web.json_response({"ok": False})
         self.key_overlay_move_cb(bool(body.get("on")))
+        return web.json_response({"ok": True})
+
+    async def _api_overlay_preview(self, req: web.Request) -> web.Response:
+        body = await req.json()
+        if self.key_overlay_preview_cb is None:
+            return web.json_response({"ok": False})
+        try:
+            seconds = float(body.get("seconds", 30))
+        except (TypeError, ValueError):
+            seconds = 30.0
+        await self.key_overlay_preview_cb(bool(body.get("on")), seconds)
         return web.json_response({"ok": True})
 
     async def _broadcast_clip(self, slug: str, path: Path) -> None:
@@ -2872,7 +2888,9 @@ class ShareServer:
                 (self.cfg.overlay.keys_hidden
                  if self.cfg.overlay.keys_preset in keystore.BUILTIN_PRESETS
                  else [k for k in self.cfg.overlay.keys_hidden if k in keystore.MOUSE_KEYS]),
-                self.cfg.overlay.keys_layout)
+                self.cfg.overlay.keys_layout,
+                {"panel_opacity": self.cfg.overlay.keys_panel_opacity,
+                 "key_opacity": self.cfg.overlay.keys_key_opacity})
         try:
             cmd = build_export_cmd(project, sources, tmp,
                                    accent=accent,

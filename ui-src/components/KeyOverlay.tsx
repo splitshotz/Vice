@@ -53,7 +53,13 @@ export function KeyOverlay({
       ref={root}
       aria-label={t('viewer.keysAria')}
       role="img"
-      style={{'--cols': columns} as CSSProperties}
+      style={
+        {
+          '--cols': columns,
+          '--panel-opacity': `${Math.round(Number(state.config?.overlay?.keys_panel_opacity ?? 0.88) * 100)}%`,
+          '--key-opacity': Number(state.config?.overlay?.keys_key_opacity ?? 1),
+        } as CSSProperties
+      }
       data-wide={columns > 11 ? '' : undefined}>
       {rows.map((row, r) => (
         <div className="key-overlay-row" key={r} style={{gridTemplateColumns: `repeat(${columns}, 1fr)`}}>

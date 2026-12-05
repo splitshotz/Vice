@@ -342,6 +342,10 @@ class OverlayConfig:
     # Read keys only while a recognised game has focus, the same detection
     # that tags clips. Off reads them everywhere, as before.
     keys_game_only: bool = False
+    # How see-through the panel's background and its idle keys are, 0 to 1.
+    # A held key always shows solid. The defaults are the overlay's own look.
+    keys_panel_opacity: float = 0.88
+    keys_key_opacity: float = 1.0
 
 
 @dataclass
@@ -538,6 +542,11 @@ def normalize_overlay(cfg: "Config") -> None:
         preset = DEFAULT_KEY_PRESET
     ov.keys_preset = preset
     ov.keys_mouse = bool(ov.keys_mouse)
+    for name, default in (("keys_panel_opacity", 0.88), ("keys_key_opacity", 1.0)):
+        try:
+            setattr(ov, name, round(max(0.0, min(float(getattr(ov, name)), 1.0)), 2))
+        except (TypeError, ValueError):
+            setattr(ov, name, default)
     ov.keys_game_only = bool(ov.keys_game_only)
 
 

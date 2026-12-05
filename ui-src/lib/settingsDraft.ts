@@ -61,6 +61,8 @@ export interface Draft {
   keyOverlayHidden: string[];
   keyOverlayLayout: string;
   keyOverlayPreset: string;
+  keyOverlayPanelOpacity: number;
+  keyOverlayKeyOpacity: number;
   keyOverlayPresets: KeyPreset[];
   keyOverlayMouse: boolean;
   keyOverlayGameOnly: boolean;
@@ -190,6 +192,8 @@ export function draftFromConfig(config: Config): Draft {
     keyOverlayHidden: Array.isArray(ov.keys_hidden) ? ov.keys_hidden.map(String) : [],
     keyOverlayLayout: normalizeKeyLayout(ov.keys_layout),
     keyOverlayPreset: str(ov.keys_preset, 'standard'),
+    keyOverlayPanelOpacity: Math.round(num(ov.keys_panel_opacity, 0.88) * 100),
+    keyOverlayKeyOpacity: Math.round(num(ov.keys_key_opacity, 1) * 100),
     keyOverlayPresets: (Array.isArray(ov.key_presets) ? ov.key_presets : []).map(raw => {
       const p = (raw ?? {}) as Record<string, unknown>;
       return {name: str(p.name, ''), base: str(p.base, 'none'), keys: normalizePresetKeys(p.keys)};
@@ -316,6 +320,8 @@ export function patchFromDraft(draft: Draft): Record<string, Record<string, unkn
       keys_hidden: draft.keyOverlayHidden,
       keys_layout: draft.keyOverlayLayout,
       keys_preset: draft.keyOverlayPreset,
+      keys_panel_opacity: draft.keyOverlayPanelOpacity / 100,
+      keys_key_opacity: draft.keyOverlayKeyOpacity / 100,
       key_presets: draft.keyOverlayPresets,
       keys_mouse: draft.keyOverlayMouse,
       keys_game_only: draft.keyOverlayGameOnly,

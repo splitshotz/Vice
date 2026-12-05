@@ -1181,7 +1181,7 @@ kbd {
   flex-direction: column;
   gap: 5px;
   border-radius: 24px;
-  background: color-mix(in srgb, var(--vice-surface-low) 88%, transparent);
+  background: color-mix(in srgb, var(--vice-surface-low) var(--panel-opacity, 88%), transparent);
   pointer-events: none;
 }
 
@@ -1205,6 +1205,8 @@ kbd {
 }
 
 .key-cap {
+  /* An idle key's see-through setting; a held one is always solid. */
+  opacity: var(--key-opacity, 1);
   aspect-ratio: auto;
   min-height: 0;
   height: 30px;
@@ -1223,6 +1225,7 @@ kbd {
 }
 
 .key-cap[data-down] {
+  opacity: 1;
   background: var(--color-accent);
   color: var(--color-on-accent);
   border-radius: 7px;

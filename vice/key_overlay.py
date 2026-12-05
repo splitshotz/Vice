@@ -30,7 +30,7 @@ import sys
 import time
 import traceback
 from importlib.resources import files as _pkg_files
-from typing import Collection
+from typing import Collection, Optional
 
 from .keys import (DEFAULT_KEY_LAYOUT, DEFAULT_KEY_SET, layout_rows,
                    normalize_key_layout, normalize_key_set)
@@ -51,6 +51,24 @@ def _accents() -> dict:
         return json.loads((_pkg_files("vice") / "data" / "accents.json").read_text())
     except (OSError, ValueError):
         return {}
+
+
+# How see-through the panel and its keys are, 0 (invisible) to 1 (solid).
+# The defaults are the look the overlay has always had.
+DEFAULT_PANEL_OPACITY = 0.88
+DEFAULT_KEY_OPACITY = 1.0
+
+
+def with_look(scheme: dict, panel_opacity: object = None, key_opacity: object = None) -> dict:
+    """*scheme* carrying the overlay's opacities, clamped, defaults when unset."""
+    def clamp(value, default):
+        try:
+            return max(0.0, min(float(value), 1.0))
+        except (TypeError, ValueError):
+            return default
+    return {**scheme,
+            "panelOpacity": clamp(panel_opacity, DEFAULT_PANEL_OPACITY),
+            "keyOpacity": clamp(key_opacity, DEFAULT_KEY_OPACITY)}
 
 
 def ramp_for(accent: str) -> dict:
@@ -129,8 +147,10 @@ def _draw_cap(cr, scheme: dict, scale: float, label: str,
     a little smaller when held, filled with the primary."""
     import cairo
 
-    idle_fill = _rgb(scheme.get("secondaryContainer", "#324862"))
+    alpha = scheme.get("keyOpacity", DEFAULT_KEY_OPACITY)
+    idle_fill = _rgb(scheme.get("secondaryContainer", "#324862"), alpha)
     idle_text = _rgb(scheme.get("onSecondaryContainer", "#d2e4ff"))
+    # A held key always shows solid, so a faint panel still reads at a glance.
     held_fill = _rgb(scheme.get("base", "#8ab9f3"))
     held_text = _rgb(scheme.get("onBase", "#003259"))
     shrink = 0.06 * t
@@ -168,7 +188,8 @@ def draw(cr, scheme: dict, scale: float, pressed: dict[str, float], moving: bool
     cr.set_operator(cairo.OPERATOR_OVER)
 
     _rounded(cr, 0, 0, width, height, 28 * scale)
-    cr.set_source_rgba(*_rgb(scheme.get("surfaceLow", "#191b23"), 0.88))
+    cr.set_source_rgba(*_rgb(scheme.get("surfaceLow", "#191b23"),
+                             scheme.get("panelOpacity", DEFAULT_PANEL_OPACITY)))
     cr.fill_preserve()
     if moving:
         cr.set_line_width(2 * scale)
@@ -181,7 +202,8 @@ def draw(cr, scheme: dict, scale: float, pressed: dict[str, float], moving: bool
 
 
 def render_burn_assets(out_dir, accent: str, scale: float, hidden: Collection[str] = (),
-                       layout: str = DEFAULT_KEY_LAYOUT, key_set: str = DEFAULT_KEY_SET) -> dict:
+                       layout: str = DEFAULT_KEY_LAYOUT, key_set: str = DEFAULT_KEY_SET,
+                       look: Optional[dict] = None) -> dict:
     """PNGs for burning the panel into an export: the idle panel, and each
     key held, cut to its own box so ffmpeg can lay it over the panel.
 
@@ -193,7 +215,7 @@ def render_burn_assets(out_dir, accent: str, scale: float, hidden: Collection[st
 
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    scheme = ramp_for(accent)
+    scheme = with_look(ramp_for(accent), **(look or {}))
     width, height = panel_size(scale, key_set)
     surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
     draw(cairo.Context(surface), scheme, scale, {}, hidden=hidden, layout=layout, key_set=key_set)
@@ -222,7 +244,7 @@ class Overlay:
         from gi.repository import Gdk, GLib, Gtk
 
         self.Gtk, self.Gdk, self.GLib = Gtk, Gdk, GLib
-        self.scheme = ramp_for("")
+        self.scheme = with_look(ramp_for(""))
         self.scale = 1.0
         self.position = "bottom-left"
         self.custom = (EDGE, EDGE)
@@ -328,7 +350,8 @@ class Overlay:
             self.down[str(message.get("k"))] = bool(message.get("d"))
             self._animate()
         elif kind == "style":
-            self.scheme = ramp_for(str(message.get("accent", "")))
+            self.scheme = with_look(ramp_for(str(message.get("accent", ""))),
+                                    message.get("panel_opacity"), message.get("key_opacity"))
             self.area.queue_draw()
         elif kind == "place":
             self.scale = max(0.5, min(float(message.get("scale", 1.0) or 1.0), 3.0))

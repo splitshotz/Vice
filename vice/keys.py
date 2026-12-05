@@ -340,6 +340,15 @@ class KeyRing:
             self._held.pop(key, None)
         self._events = deque(e for e in self._events if e[1] not in self.hidden)
 
+    def peek(self, evdev_name: str) -> Optional[str]:
+        """The panel id *evdev_name* would light, without recording it."""
+        key = EVDEV_TO_KEY.get(evdev_name)
+        if key is None and evdev_name.startswith("KEY_"):
+            key = evdev_name[4:]
+        if key is None or key in self.hidden or key not in self.allowed:
+            return None
+        return key
+
     def use_key_set(self, key_set: str) -> None:
         """Record the keys of panel *key_set* from now on, and forget what was
         kept of keys that are not on it."""
