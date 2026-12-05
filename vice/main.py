@@ -756,6 +756,11 @@ class ViceDaemon:
             self._pending_recording_apply = True
             log.info("Recording config changed during active session; applying after session ends")
             return False
+        if self._continue_active():
+            # Restarting GSR now would cut the recording that follows a replay.
+            self._pending_recording_apply = True
+            log.info("Recording config changed while recording on from a replay; applying after it")
+            return False
 
         async with self._session_lock:
             return await self._restart_recorder_for_config_locked()
@@ -1563,6 +1568,12 @@ class ViceDaemon:
 
     async def _shutdown(self, server) -> None:
         click.echo("\n[Vice] Shutting down…")
+        if self._continue_active():
+            # Join what was recorded after the replay rather than lose it.
+            try:
+                await self._continue_command("stop")
+            except Exception:
+                log.exception("Finishing the recording after the replay failed")
         try:
             await self.key_overlay.stop()
         except Exception:
@@ -1700,6 +1711,69 @@ class ViceDaemon:
                         "type": "clip_error",
                         "error": self._clip_error_text(),
                     })
+
+    # ── replay then record ──────────────────────────────────────────────────
+
+    def _continue_active(self) -> bool:
+        return bool(getattr(self.recorder, "continue_active", False))
+
+    async def _continue_command(self, action: str, duration: Optional[int] = None) -> str:
+        """start | stop | toggle "replay then record". Returns the IPC reply."""
+        active = self._continue_active()
+        if action == "toggle":
+            action = "stop" if active else "start"
+        if action == "start":
+            if active:
+                return "error: already recording on from a replay"
+            if not getattr(self.recorder, "supports_continue", False):
+                return "error: needs the gpu-screen-recorder backend (5.0 or later)"
+            async with self._clip_lock:
+                click.echo("[Vice] Saving the replay and recording on…", err=True)
+                audio.play_session_start(self.cfg.notifications.sound_volume,
+                                         self.cfg.notifications.session_start_sound,
+                                         self.cfg.notifications.sound_pack)
+                replay = await self.recorder.start_continue(duration)
+            if replay is None:
+                audio.play_clip_failed(self.cfg.notifications.sound_volume,
+                                       self.cfg.notifications.clip_failed_sound,
+                                       self.cfg.notifications.sound_pack)
+                return f"error: {self.recorder.last_clip_error or 'could not save the replay'}"
+            # Keep the keys for as long as the clip grows, not just the buffer.
+            if self.key_ring is not None:
+                self.key_ring.horizon = float("inf")
+            click.echo(f"[Vice] Recording on from the replay → {replay}", err=True)
+            if self.share:
+                await self.share.broadcast({"type": "continue_start", "path": str(replay)})
+            return "ok started"
+        if action == "stop":
+            if not active:
+                return "error: not recording on from a replay"
+            click.echo("[Vice] Stopping the recording after the replay…", err=True)
+            async with self._clip_lock:
+                saved = await self.recorder.stop_continue()
+            audio.play_session_end(self.cfg.notifications.sound_volume,
+                                   self.cfg.notifications.session_end_sound,
+                                   self.cfg.notifications.sound_pack)
+            if self.key_ring is not None:
+                # Back to the usual horizon only once the clip's keys are
+                # stored: that runs in its own task, after probing the file,
+                # and a shorter horizon meanwhile would drop the clip's start.
+                async def _restore_horizon() -> None:
+                    await asyncio.sleep(30)
+                    if not self._continue_active():
+                        await self._sync_key_overlay()
+                asyncio.create_task(_restore_horizon())
+            if self.share:
+                await self.share.broadcast({"type": "continue_stop",
+                                            "path": str(saved) if saved else None})
+            # Settings changed while recording on were held back until now.
+            if self._pending_recording_apply and self._recording_signature() != self._recording_sig:
+                try:
+                    await self._apply_live_config()
+                except Exception as exc:
+                    log.error("Deferred recording config apply failed: %s", exc)
+            return "ok stopped" if saved else "error: the clip could not be saved"
+        return "error: use start, stop or toggle"
 
     async def _handle_screenshot_hotkey(self) -> None:
         """Save a still of the screen and put it on the clipboard (#171).
@@ -1906,6 +1980,15 @@ class ViceDaemon:
                 else:
                     asyncio.create_task(self._handle_clip_hotkey(duration))
                     writer.write(b"ok\n" if duration is None else f"ok {duration}\n".encode())
+            elif cmd == "continue" or cmd.startswith("continue "):
+                parts = cmd.split()
+                action = parts[1] if len(parts) > 1 else "toggle"
+                duration, problem = self._ipc_clip_duration(" ".join(parts[2:]))
+                if problem:
+                    writer.write(f"error: {problem}\n".encode())
+                else:
+                    reply = await self._continue_command(action, duration)
+                    writer.write(reply.encode() + b"\n")
             elif cmd == "stop":
                 try:
                     writer.write(b"ok\n")
@@ -1926,6 +2009,7 @@ class ViceDaemon:
                     "public_url":     self.share.public_base_url() if self.share else None,
                     "share_url":      self.share.public_base_url() if self.share else None,
                     "session_active":  self._session_active,
+                    "continue_active": self._continue_active(),
                     "clip_key":        self.cfg.hotkeys.clip,
                     "hotkeys_available": self.hotkeys_available,
                 }).encode() + b"\n")
@@ -2409,6 +2493,35 @@ def clip(seconds: Optional[int], duration: Optional[int]) -> None:
         sys.exit(1)
     saved = resp[len("ok "):].strip()
     click.echo(f"Clip of the last {saved} s triggered!" if saved else "Clip triggered!")
+
+
+@cli.command("continue")
+@click.argument("action", required=False, default="toggle",
+                type=click.Choice(["start", "stop", "toggle"]))
+@click.argument("seconds", required=False, type=click.IntRange(min=1))
+def continue_(action: str, seconds: Optional[int]) -> None:
+    """Save the replay and keep recording on, in one clip.
+
+    `vice continue start [SECONDS]` saves the last SECONDS (the clip key's
+    duration without a number) and records on from there; `vice continue
+    stop` ends it and saves the whole thing as one clip. `vice continue`
+    alone toggles, for a single Stream Deck button. Needs gpu-screen-recorder.
+    """
+    command = f"continue {action}" + (f" {seconds}" if seconds is not None else "")
+    # Saving the replay can take a few seconds on a long buffer.
+    resp = asyncio.run(_ipc(command, timeout=90.0))
+    if resp is None:
+        click.echo("Vice is not running. Start it with `vice start`.", err=True)
+        sys.exit(1)
+    if resp.startswith("error:"):
+        click.echo(f"Not done: {resp[len('error:'):].strip()}", err=True)
+        sys.exit(1)
+    if resp == "unknown command":
+        click.echo("The running Vice is older than this command. Restart it with "
+                   "`vice stop` and `vice start`, or reopen the Vice app.", err=True)
+        sys.exit(1)
+    click.echo("Replay saved, recording on. `vice continue stop` to finish."
+               if resp == "ok started" else "Recording stopped and saved as one clip.")
 
 
 @cli.command()
