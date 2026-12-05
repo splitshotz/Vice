@@ -19,6 +19,7 @@ import {ContextMenu} from './ContextMenu';
 import {usePlaylistToggleItems} from '../state/playlistItems';
 import {GameTagModal} from './GameTagModal';
 import {KeyOverlay} from './KeyOverlay';
+import {QuickExport} from './QuickExport';
 import type {KeyInterval} from '../lib/keyLayout';
 import {InlineRename} from './InlineRename';
 import {t, tNode} from '../lib/i18n';
@@ -838,6 +839,7 @@ export function Viewer(props: ViewerProps) {
                 <button type="button" className="btn btn-quiet btn-sm" onClick={() => props.onTrim(clip)}>
                   {t('viewer.trim')}
                 </button>
+                <QuickExport clip={clip} duration={position.duration} notify={props.notify} />
                 <button
                   type="button"
                   className="btn btn-quiet btn-sm"

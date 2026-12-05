@@ -1273,24 +1273,41 @@ kbd {
   transform: scale(0.94);
 }
 
-/* Quick export, under the trim timeline. */
-.trim-export {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 16px 0;
+/* Export in the viewer: a small panel over the button row. */
+.quick-export {
+  position: relative;
+  display: inline-flex;
 }
 
-.trim-export-what {
-  flex: 1;
+.quick-export-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 260px;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--vice-surface-high, var(--vice-surface-low));
+  box-shadow: 0 8px 28px rgb(0 0 0 / 35%);
+}
+
+.quick-export-what {
   font-size: 13px;
   color: var(--color-text-secondary);
 }
 
-.trim-export-keys {
+.quick-export-keys {
   display: flex;
   align-items: center;
   gap: 6px;
   font-size: 13px;
+}
+
+.quick-export-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }

@@ -491,8 +491,8 @@ class KeyPanelPlacementTests(unittest.TestCase):
 
 
 class QuickExportProjectTests(unittest.TestCase):
-    """The trim window's Export builds this one-clip project for the
-    editor's export; it has to pass the same validation."""
+    """The viewer's Export builds this one-clip project for the editor's
+    export; it has to pass the same validation."""
 
     def test_the_quick_export_project_is_valid(self) -> None:
         project = {
@@ -502,16 +502,17 @@ class QuickExportProjectTests(unittest.TestCase):
                        {"id": "A1", "type": "audio", "label": "A1"}],
             "items": [
                 {"id": "qv", "kind": "clip", "trackId": "V1", "clipId": "Clip_A",
-                 "start": 0, "dur": 10, "offset": 15, "muted": True},
+                 "start": 0, "dur": 30, "offset": 0, "muted": True},
                 {"id": "qa", "kind": "audio", "trackId": "A1", "clipId": "Clip_A",
-                 "start": 0, "dur": 10, "offset": 15, "audioStream": 0, "volume": 1, "muted": False},
+                 "start": 0, "dur": 30, "offset": 0, "audioStream": 0, "volume": 1, "muted": False},
             ],
         }
         _, errors = validate_project(project, SRC)
         self.assertEqual(errors, [])
 
-    def test_the_trim_window_sends_that_project(self) -> None:
-        ts = (Path(__file__).resolve().parents[1] / "ui-src" / "components" / "TrimModal.tsx").read_text()
+    def test_the_viewer_sends_that_project(self) -> None:
+        ts = (Path(__file__).resolve().parents[1] / "ui-src" / "components" / "QuickExport.tsx").read_text()
         for needle in ("{id: 'T1', type: 'text'", "{id: 'V1', type: 'video'", "{id: 'A1', type: 'audio'",
-                       "kind: 'clip', trackId: 'V1'", "kind: 'audio',", "add_to_library: true"):
+                       "{id: 'qv', kind: 'clip', ...item, muted: true}", "trackId: 'A1', audioStream: 0",
+                       "add_to_library: true"):
             self.assertIn(needle, ts)
