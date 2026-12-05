@@ -1191,13 +1191,32 @@ kbd {
   width: min(calc(var(--cols, 11) * 29px), 26%);
 }
 
-/* Wider presets may take more of the picture before their keys get small. */
+/* A wider preset takes the share of the picture it takes on screen, where
+   a key is 44 px on a 1920 px wide display: about 1.15% per half key. */
 .key-overlay[data-wide] {
-  width: min(calc(var(--cols, 11) * 24px), 60%);
+  width: min(calc(var(--cols, 11) * 24px), calc(var(--cols, 11) * 1.15%));
 }
 
 .viewer-stage[data-expanded] .key-overlay[data-wide] {
-  width: min(calc(var(--cols, 11) * 29px), 50%);
+  width: min(calc(var(--cols, 11) * 29px), calc(var(--cols, 11) * 1.15%));
+}
+
+/* The corner the overlay sits in on screen; a dragged spot stays bottom left. */
+.key-overlay[data-position='bottom-right'],
+.key-overlay[data-position='top-right'] {
+  left: auto;
+  right: 16px;
+}
+
+.key-overlay[data-position='top-left'],
+.key-overlay[data-position='top-right'] {
+  top: 16px;
+  bottom: auto;
+}
+
+.key-overlay[data-position='bottom-center'] {
+  left: 50%;
+  transform: translateX(-50%);
 }
 
 .key-overlay-row {

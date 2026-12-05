@@ -61,6 +61,7 @@ export function KeyOverlay({
       aria-label={t('viewer.keysAria')}
       role="img"
       data-pressed-only={look.pressed_only ? '' : undefined}
+      data-position={String(ov.keys_position ?? 'bottom-left')}
       style={
         {
           '--cols': columns,

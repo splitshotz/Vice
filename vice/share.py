@@ -571,7 +571,8 @@ def _trimmed_copy_path(path: Path) -> Path:
 
 def _key_burn_for(project: dict, sources: dict, work: Path, accent: str,
                   hidden: Iterable[str] = (), layout: str = "qwerty",
-                  look: Optional[dict] = None) -> Optional[KeyBurn]:
+                  look: Optional[dict] = None,
+                  position: str = "bottom-left", size: float = 1.0) -> Optional[KeyBurn]:
     """The keyboard panel for an export, or None when no clip in it has keys
     or the panel cannot be drawn here."""
     intervals = {}
@@ -589,13 +590,14 @@ def _key_burn_for(project: dict, sources: dict, work: Path, accent: str,
     _, height, _ = canvas_for(project, sources)
     try:
         from .key_overlay import render_burn_assets
-        assets = render_burn_assets(work, accent, max(0.5, height / 1080), hidden, layout, key_set,
-                                    look)
+        # The overlay's own size setting, scaled from a 1080p screen to the export.
+        assets = render_burn_assets(work, accent, max(0.25, height / 1080 * size), hidden, layout,
+                                    key_set, look)
     except Exception as exc:  # pycairo missing, or a drawing failure
         log.warning("Exporting without the keyboard panel: %s", exc)
         return None
     return KeyBurn(panel=assets["panel"], size=assets["size"], keys=assets["keys"],
-                   intervals=intervals)
+                   intervals=intervals, position=position)
 
 
 async def _video_bitrate(path: Path) -> Optional[int]:
@@ -2890,7 +2892,8 @@ class ShareServer:
                  else [k for k in self.cfg.overlay.keys_hidden if k in keystore.MOUSE_KEYS]),
                 self.cfg.overlay.keys_layout,
                 keystore.effective_look(self.cfg.overlay.keys_look, self.cfg.overlay.key_presets,
-                                        self.cfg.overlay.keys_preset))
+                                        self.cfg.overlay.keys_preset),
+                self.cfg.overlay.keys_position, self.cfg.overlay.keys_scale)
         try:
             cmd = build_export_cmd(project, sources, tmp,
                                    accent=accent,

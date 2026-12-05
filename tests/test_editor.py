@@ -478,3 +478,13 @@ class ProgressTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KeyPanelPlacementTests(unittest.TestCase):
+    def test_the_export_panel_goes_where_the_overlay_does(self):
+        from vice.editor import _panel_xy
+        self.assertEqual(_panel_xy("bottom-left", 1920, 1080, 400, 200), (32, 848))
+        self.assertEqual(_panel_xy("top-right", 1920, 1080, 400, 200), (1488, 32))
+        self.assertEqual(_panel_xy("bottom-center", 1920, 1080, 400, 200), (760, 848))
+        # A dragged spot means nothing in another frame: the default corner.
+        self.assertEqual(_panel_xy("custom", 1920, 1080, 400, 200), (32, 848))

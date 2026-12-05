@@ -95,6 +95,9 @@ class KeyBurn:
     size: tuple[int, int]
     keys: dict[str, tuple[Path, int, int]]
     intervals: dict[str, list]
+    # Where the panel goes, as overlay.keys_position names it; a custom
+    # (dragged) spot has no meaning in another frame and goes bottom left.
+    position: str = "bottom-left"
 
 
 @dataclass(frozen=True)
@@ -671,6 +674,18 @@ def _windows(spans: list[tuple[float, float]]) -> str:
     return "+".join(f"between(t,{_n(a)},{_n(b)})" for a, b in spans)
 
 
+def _panel_xy(position: str, w: int, h: int, pw: int, ph: int) -> tuple[int, int]:
+    """Top-left of a pw x ph panel at *position* in a w x h frame, the
+    overlay's own 32 px edge scaled to the frame."""
+    edge = round(32 * h / 1080)
+    x = edge if "left" in position or position not in {
+        "bottom-right", "top-right", "bottom-center"} else w - pw - edge
+    if position == "bottom-center":
+        x = (w - pw) // 2
+    y = edge if position in ("top-left", "top-right") else h - ph - edge
+    return x, y
+
+
 def _burn_keys(lines: list[str], ctx: "_GraphCtx", cur: str, burn: KeyBurn,
                program: list[dict], w: int, h: int, first_input: int,
                image_inputs: list[Path]) -> str:
@@ -691,9 +706,9 @@ def _burn_keys(lines: list[str], ctx: "_GraphCtx", cur: str, burn: KeyBurn,
                 held.setdefault(key, []).append((_r3(ta), _r3(tb)))
     if not panel_spans:
         return cur
-    # Bottom left, the overlay's own default, sized to the export.
+    # In the corner the overlay uses on screen, sized to the export.
     pw, ph = burn.size
-    px, py = round(32 * h / 1080), h - ph - round(32 * h / 1080)
+    px, py = _panel_xy(burn.position, w, h, pw, ph)
     image_inputs.append(burn.panel)
     lbl = ctx.label("k")
     lines.append(f"[{cur}][{first_input}:v]overlay=x={px}:y={py}:"
