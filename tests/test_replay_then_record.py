@@ -123,6 +123,7 @@ class StopContinueTests(unittest.IsolatedAsyncioTestCase):
             part.write_bytes(b"part")
             rec._continue_replay = replay
             rec._continue_overlap = 0.8
+            rec.last_save_signal_at = 0.0
             emitted = []
             rec.on_clip_saved(emitted.append)
             with mock.patch.object(rec, "_signal_continue", mock.AsyncMock(return_value=True)), \
@@ -134,6 +135,8 @@ class StopContinueTests(unittest.IsolatedAsyncioTestCase):
                 saved = await rec.stop_continue()
             self.assertEqual(saved, replay)
             cut.assert_awaited_once_with(replay, 0.8)
+            # The joined clip ends at the stop, so its saved keys line up.
+            self.assertGreater(rec.last_save_signal_at, 0)
             concat.assert_awaited_once_with([replay, part], replay)
             self.assertEqual(emitted, [replay])
             self.assertFalse(part.exists())

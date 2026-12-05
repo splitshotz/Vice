@@ -1755,7 +1755,14 @@ class ViceDaemon:
                                    self.cfg.notifications.session_end_sound,
                                    self.cfg.notifications.sound_pack)
             if self.key_ring is not None:
-                await self._sync_key_overlay()   # back to the usual horizon
+                # Back to the usual horizon only once the clip's keys are
+                # stored: that runs in its own task, after probing the file,
+                # and a shorter horizon meanwhile would drop the clip's start.
+                async def _restore_horizon() -> None:
+                    await asyncio.sleep(30)
+                    if not self._continue_active():
+                        await self._sync_key_overlay()
+                asyncio.create_task(_restore_horizon())
             if self.share:
                 await self.share.broadcast({"type": "continue_stop",
                                             "path": str(saved) if saved else None})

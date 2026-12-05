@@ -3106,7 +3106,11 @@ class GSRRecorder(Recorder):
         if replay is None:
             return None
         self._continue_replay = None
-        if not await self._signal_continue():
+        stopping = await self._signal_continue()
+        # The clip now ends here, not where the replay was flushed: the daemon
+        # cuts the keys kept with it to end at this moment.
+        self.last_save_signal_at = time.monotonic()
+        if not stopping:
             log.error("Replay then record: the recorder went away; keeping the replay alone")
             self._emit(replay)
             return replay
