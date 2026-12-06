@@ -148,6 +148,8 @@ export interface KeyOverlayState {
   running: boolean;
   error: 'no-layer-shell' | 'no-gtk' | 'no-display' | 'crashed' | null;
   moving: boolean;
+  /** Monitors the overlay found the last time it ran, by top-left corner. */
+  monitors?: Array<{id: string; label: string}>;
 }
 
 export interface UpdateInfo {

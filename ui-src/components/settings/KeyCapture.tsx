@@ -13,11 +13,14 @@ export function KeyCapture({
   onCapture,
   onUnsupported,
   compact,
+  idleLabel,
 }: {
   value: string;
   onCapture: (evdev: string) => void;
   onUnsupported: () => void;
   compact?: boolean;
+  /** Shown when nothing is set, instead of "Set key". */
+  idleLabel?: string;
 }) {
   const [listening, setListening] = useState(false);
 
@@ -50,7 +53,7 @@ export function KeyCapture({
       data-listening={listening || undefined}
       data-compact={compact || undefined}
       onClick={() => setListening(true)}>
-      {listening ? t('keyCapture.pressKey') : value ? comboLabel(value) : t('keyCapture.setKey')}
+      {listening ? t('keyCapture.pressKey') : value ? comboLabel(value) : idleLabel ?? t('keyCapture.setKey')}
     </button>
   );
 }
