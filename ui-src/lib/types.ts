@@ -85,6 +85,8 @@ export interface Status {
   recording: boolean;
   backend: string;
   session_active: boolean;
+  /** Seconds the active session has been recording, from the daemon. */
+  session_elapsed?: number;
   hotkeys_available: boolean;
   /** False while the recorder is down, paired with recorder_error (#156). */
   ready: boolean;
