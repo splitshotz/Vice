@@ -21,7 +21,8 @@ import {useStore} from './store';
 import {t} from '../lib/i18n';
 
 interface Playback {
-  openViewer: (slug: string) => void;
+  /** *order* is the list the clip was opened from, which prev and next walk. */
+  openViewer: (slug: string, order?: readonly string[]) => void;
   openTrim: (slug: string) => void;
   openShare: (slug: string) => void;
 }
@@ -38,6 +39,7 @@ export function PlaybackProvider({children}: {children: ReactNode}) {
   const {clips} = state;
 
   const [viewerSlug, setViewerSlug] = useState<string | null>(null);
+  const [viewerOrder, setViewerOrder] = useState<readonly string[] | null>(null);
   const [trimSlug, setTrimSlug] = useState<string | null>(null);
   // Clips with a trim running on the daemon. Kept here, not in the trim
   // window, so closing and reopening it cannot forget one is still going (#281).
@@ -57,13 +59,19 @@ export function PlaybackProvider({children}: {children: ReactNode}) {
   const [shareSlug, setShareSlug] = useState<string | null>(null);
 
   const viewerClip = clips.find(c => c.slug === viewerSlug) ?? null;
+  const viewerClips = useMemo(() => {
+    if (!viewerOrder) return clips;
+    const bySlug = new Map(clips.map(c => [c.slug, c]));
+    return viewerOrder.flatMap(slug => bySlug.get(slug) ?? []);
+  }, [clips, viewerOrder]);
   const trimClip = clips.find(c => c.slug === trimSlug) ?? null;
   const shareClip = clips.find(c => c.slug === shareSlug) ?? null;
 
-  const openViewer = useCallback((slug: string) => {
+  const openViewer = useCallback((slug: string, order?: readonly string[]) => {
     // Card previews keep decoding behind the scrim otherwise, and they are
     // muted, so nothing on screen would explain the extra load.
     document.querySelectorAll<HTMLVideoElement>('video.clip-preview').forEach(v => v.pause());
+    setViewerOrder(order ?? null);
     setViewerSlug(slug);
   }, []);
 
@@ -110,6 +118,7 @@ export function PlaybackProvider({children}: {children: ReactNode}) {
         .then(updated => {
           if (!updated?.slug) return;
           setViewerSlug(current => (current === clip.slug ? updated.slug : current));
+          setViewerOrder(current => current?.map(s => (s === clip.slug ? updated.slug : s)) ?? null);
           setTrimSlug(current => (current === clip.slug ? updated.slug : current));
           setShareSlug(current => (current === clip.slug ? updated.slug : current));
         })
@@ -202,7 +211,7 @@ export function PlaybackProvider({children}: {children: ReactNode}) {
 
       <Viewer
         clip={viewerClip}
-        clips={clips}
+        clips={viewerClips}
         highlights={highlights}
         onHighlightsChange={setHighlights}
         onSelect={setViewerSlug}

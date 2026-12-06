@@ -11,6 +11,7 @@ import {ContextMenu} from '../components/ContextMenu';
 import {PlaylistModal, type PlaylistDraft} from '../components/PlaylistModal';
 import {Modal} from '../components/Modal';
 import {IconMore, IconWarning} from '../components/Icons';
+import {inputGroupFix} from '../lib/inputGroup';
 
 export function Clips() {
   const {state, dispatch, visibleClips, visibleImages, hotkey, notify, refreshPlaylists} =
@@ -21,7 +22,7 @@ export function Clips() {
     ? (playlists.find(p => p.id === currentPlaylistId) ?? null)
     : null;
 
-  const {actions, overlays} = useClipActions();
+  const {actions, overlays} = useClipActions(visibleClips);
   // A playlist holds both kinds. All Clips stays clips only, and the Images
   // section stays images only, so this is the one screen that shows a mix.
   const images = playlist ? visibleImages : [];
@@ -105,7 +106,7 @@ export function Clips() {
           <IconWarning size={17} className="banner-icon" />
           <div className="banner-text">
             <strong>{t('clips.hotkeysUnavailableTitle')}</strong>
-            <span>{t('clips.hotkeysUnavailableBody', {hotkey})}</span>
+            <span>{t('clips.hotkeysUnavailableBody', {hotkey, fix: inputGroupFix(status.platform)})}</span>
           </div>
         </div>
       ) : null}

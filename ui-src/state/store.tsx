@@ -149,6 +149,10 @@ type Action =
 
 let eventSeq = 0;
 
+function sessionStart(status: Status): number | null {
+  return status.session_active ? Date.now() - (status.session_elapsed ?? 0) * 1000 : null;
+}
+
 function withEvent(state: State, event: Omit<IslandEvent, 'id'>): State {
   return {...state, event: {...event, id: ++eventSeq}};
 }
@@ -167,7 +171,7 @@ function reduce(state: State, action: Action): State {
         status: action.status,
         tunnelUrl: action.status.public_url ?? null,
         update: action.status.update ?? null,
-        sessionStartedAt: action.status.session_active ? Date.now() : null,
+        sessionStartedAt: sessionStart(action.status),
       };
 
     case 'loadFailed':
@@ -355,7 +359,7 @@ function reduceWs(state: State, msg: WsMessage): State {
       return {
         ...state,
         status: merged,
-        sessionStartedAt: merged.session_active ? state.sessionStartedAt ?? Date.now() : null,
+        sessionStartedAt: merged.session_active ? state.sessionStartedAt ?? sessionStart(merged) : null,
         update: partial.update ?? state.update,
       };
     }

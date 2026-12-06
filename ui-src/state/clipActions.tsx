@@ -58,10 +58,13 @@ export function useRenameClip(): (clip: Clip, name: string) => Promise<Clip | nu
   );
 }
 
-export function useClipActions(): {actions: ClipActions; overlays: ReactNode} {
+/** *shown* is the list on screen, in its order, so the viewer steps through it. */
+export function useClipActions(shown?: readonly Clip[]): {actions: ClipActions; overlays: ReactNode} {
   const {state, notify} = useStore();
   const {openViewer, openTrim, openShare} = usePlayback();
   const {playlists} = state;
+  const order = useMemo(() => shown?.map(c => c.slug), [shown]);
+  const open = useCallback((clip: Clip) => openViewer(clip.slug, order), [openViewer, order]);
   const playlistItems = usePlaylistToggleItems();
 
   const [menu, setMenu] = useState<{clip: Clip; at: {x: number; y: number}} | null>(null);
@@ -142,7 +145,7 @@ export function useClipActions(): {actions: ClipActions; overlays: ReactNode} {
 
   const actions = useMemo<ClipActions>(
     () => ({
-      onOpen: clip => openViewer(clip.slug),
+      onOpen: open,
       onTrim: clip => openTrim(clip.slug),
       onShare: share,
       onShareMenu: clip => openShare(clip.slug),
@@ -157,7 +160,7 @@ export function useClipActions(): {actions: ClipActions; overlays: ReactNode} {
       renamingSlug: renaming,
       onRenameDone: () => setRenaming(null),
     }),
-    [openViewer, openTrim, openShare, share, discordFile, copyFile, copyDiscord, copyLink, reveal, rename, renaming],
+    [open, openTrim, openShare, share, discordFile, copyFile, copyDiscord, copyLink, reveal, rename, renaming],
   );
 
   const menuClip = menu?.clip;
@@ -170,7 +173,7 @@ export function useClipActions(): {actions: ClipActions; overlays: ReactNode} {
           emptyLabel={t('common.noActions')}
           onClose={() => setMenu(null)}
           items={[
-            {id: 'open', label: t('card.open'), onSelect: () => openViewer(menuClip.slug)},
+            {id: 'open', label: t('card.open'), onSelect: () => open(menuClip)},
             {id: 'trim', label: t('card.trim'), onSelect: () => openTrim(menuClip.slug)},
             {id: 'rename', label: t('card.rename'), onSelect: () => setRenaming(menuClip.slug)},
             {id: 'game', label: t('card.setGame'), onSelect: () => setTagging(menuClip)},

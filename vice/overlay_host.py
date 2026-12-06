@@ -160,6 +160,7 @@ class KeyOverlayHost:
 
     async def _read(self, proc: asyncio.subprocess.Process) -> None:
         assert proc.stdout is not None
+        reason: Optional[str] = None
         while True:
             line = await proc.stdout.readline()
             if not line:
@@ -171,24 +172,24 @@ class KeyOverlayHost:
             if message.get("t") == "moved":
                 self._on_moved(int(message.get("x", 0)), int(message.get("y", 0)))
             elif message.get("t") == "error":
-                self.error = str(message.get("reason") or "crashed")
+                reason = str(message.get("reason") or "crashed")
         code = await proc.wait()
         stderr = (await proc.stderr.read()).decode(errors="replace").strip() if proc.stderr else ""
         if proc is not self._proc:
             return
         self._proc = None
         self._moving = False
-        if self.error == "no-layer-shell" and self._can_use_x11_instead():
+        if reason == "no-layer-shell" and self._can_use_x11_instead():
             # Flatpak gives the sandbox a filtered Wayland socket, and
             # compositors that honour it (Hyprland, KWin) hide layer-shell
             # from it. XWayland still draws a window kept above the game.
             log.info("Layer-shell is not available to the Flatpak, drawing the "
                      "keyboard overlay through XWayland instead")
             self._x11_fallback = True
-            self.error = None
             if self._wanted:
                 await self._start()
             return
+        self.error = reason
         if code != 0 and not self.error:
             self.error = "no-gtk" if "No module named 'gi'" in stderr or "Namespace Gtk" in stderr \
                 else "crashed"
