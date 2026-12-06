@@ -422,7 +422,7 @@ class ViceDaemon:
                 self.share.broadcast({
                     "type": "status", "recording": self._ready, "ready": self._ready,
                     "backend": self.recorder.name,
-                    "session_active": self._session_active,
+                    **self._session_fields(),
                     "clip_key": self.cfg.hotkeys.clip,
                     "hotkeys_available": self.hotkeys_available,
                     "recorder_error": self._recorder_error,
@@ -476,7 +476,7 @@ class ViceDaemon:
                 self.share.broadcast({
                     "type": "status", "recording": self._ready, "ready": self._ready,
                     "backend": self.recorder.name,
-                    "session_active": self._session_active,
+                    **self._session_fields(),
                     "clip_key": self.cfg.hotkeys.clip,
                     "hotkeys_available": available,
                     "recorder_error": self._recorder_error,
@@ -523,7 +523,7 @@ class ViceDaemon:
                 self.share.broadcast({
                     "type": "status", "recording": self._ready, "ready": self._ready,
                     "backend": self.recorder.name,
-                    "session_active": self._session_active,
+                    **self._session_fields(),
                     "clip_key": self.cfg.hotkeys.clip,
                     "hotkeys_available": self.hotkeys_available,
                     "recorder_error": self._recorder_error,
@@ -540,7 +540,7 @@ class ViceDaemon:
             self.share.broadcast({
                 "type": "status", "recording": recording, "ready": self._ready,
                 "backend": self.recorder.name,
-                "session_active": self._session_active,
+                **self._session_fields(),
                 "clip_key": self.cfg.hotkeys.clip,
                 "hotkeys_available": self.hotkeys_available,
                 "recorder_error": self._recorder_error,
@@ -1116,7 +1116,7 @@ class ViceDaemon:
                     "recording": self._ready,
                     "ready": self._ready,
                     "backend": self.recorder.name,
-                    "session_active": self._session_active,
+                    **self._session_fields(),
                     "clip_key": self.cfg.hotkeys.clip,
                     "hotkeys_available": self.hotkeys_available,
                     "recorder_error": self._recorder_error,
@@ -1494,6 +1494,12 @@ class ViceDaemon:
         if self.share:
             await self.share.refresh_clip(path.stem)
 
+    def _session_fields(self) -> dict:
+        """Whether a session is recording and for how long, so a window opened
+        partway through shows the real length (#313)."""
+        elapsed = self.recorder.session_elapsed() if self._session_active else 0.0
+        return {"session_active": self._session_active, "session_elapsed": round(elapsed, 1)}
+
     def _get_status(self) -> dict:
         return {
             "ready":          self._ready,
@@ -1504,7 +1510,7 @@ class ViceDaemon:
             "codec_fallback": bool(getattr(self.recorder, "codec_fallback", False)),
             "backend":          self.recorder.name,
             "clips":            self._clips_in_library(),
-            "session_active":   self._session_active,
+            **self._session_fields(),
             "clip_key":         self.cfg.hotkeys.clip,
             "hotkeys_available": self.hotkeys_available,
             "disk":             self._disk_stats(),
@@ -2008,7 +2014,7 @@ class ViceDaemon:
                     "local_url":      self.share.local_base_url() if self.share else None,
                     "public_url":     self.share.public_base_url() if self.share else None,
                     "share_url":      self.share.public_base_url() if self.share else None,
-                    "session_active":  self._session_active,
+                    **self._session_fields(),
                     "continue_active": self._continue_active(),
                     "clip_key":        self.cfg.hotkeys.clip,
                     "hotkeys_available": self.hotkeys_available,

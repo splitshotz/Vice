@@ -91,6 +91,20 @@ class RecorderStartupFailureTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status["recorder_error"], "")
         self.assertFalse(status["cpu_fallback"])
 
+    def test_status_says_how_long_the_session_has_been_recording(self) -> None:
+        recorder = _StubRecorder()
+        recorder.session_elapsed = lambda: 1834.27
+        daemon = _startup_daemon(recorder)
+        self.assertEqual(daemon._get_status()["session_elapsed"], 0.0)
+
+        daemon._session_active = True
+        status = daemon._get_status()
+
+        # A window opened partway through a session started its clock at
+        # zero (#313).
+        self.assertTrue(status["session_active"])
+        self.assertEqual(status["session_elapsed"], 1834.3)
+
     def test_status_carries_free_space_for_the_clips_drive(self) -> None:
         daemon = _startup_daemon(_StubRecorder())
         daemon._ready = True
