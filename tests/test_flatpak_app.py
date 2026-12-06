@@ -426,3 +426,27 @@ class OverlayFallbackTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WindowIdentityTests(unittest.TestCase):
+    """The window must name the launcher it came from (#331)."""
+
+    def test_window_names_the_desktop_file_each_install_ships(self) -> None:
+        from vice import app
+        repo = Path(__file__).resolve().parent.parent
+        manifest = (repo / "packaging/flatpak/io.github.splitshotz.Vice.yml").read_text()
+        self.assertIn("share/applications/${FLATPAK_ID}.desktop", manifest)
+        installs = {"PKGBUILD": "applications/vice.desktop",
+                    "nix/package.nix": "applications/vice.desktop",
+                    "install.sh": '"$APP_DIR/vice.desktop"'}
+        for packaging, path in installs.items():
+            self.assertIn(path, (repo / packaging).read_text(), packaging)
+        with mock.patch.dict(os.environ, FLATPAK_ENV):
+            self.assertEqual(app._desktop_file_name(), runtime.VICE_FLATPAK_ID)
+        with mock.patch.dict(os.environ, {"FLATPAK_ID": ""}):
+            self.assertEqual(app._desktop_file_name(), "vice")
+
+    def test_startup_wm_class_is_the_x11_class_qt_sets(self) -> None:
+        repo = Path(__file__).resolve().parent.parent
+        for source in ("vice.desktop", "install.sh"):
+            self.assertIn("StartupWMClass=vice-app\n", (repo / source).read_text(), source)

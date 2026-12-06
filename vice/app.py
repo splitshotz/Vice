@@ -38,7 +38,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 from . import __version__
-from .runtime import (actual_home_dir, claim_daemon_lock, daemon_is_running,
+from .runtime import (VICE_FLATPAK_ID, actual_home_dir, claim_daemon_lock,
+                      daemon_is_running, in_vice_flatpak,
                       normalize_runtime_environment, systemd_unit_loaded)
 from .tray import WindowTrayController, request_window_activation
 
@@ -1102,7 +1103,9 @@ def _run_webview(url: str) -> None:
     try:
         import PyQt6.QtWebEngineWidgets  # noqa: F401, probe
         import qtpy                      # noqa: F401, pywebview's Qt shim
+        from PyQt6.QtGui import QGuiApplication
         os.environ.setdefault("QT_API", "pyqt6")  # pin qtpy to PyQt6
+        QGuiApplication.setDesktopFileName(_desktop_file_name())
         _patch_pywebview_qt_permissions()
         gui = "qt"
         log.info("Using QtWebEngine (Chromium) backend")
@@ -1119,6 +1122,13 @@ def _run_webview(url: str) -> None:
 
     _start_webview_with_fallback(webview, gui, _enable_gtk_workarounds)
     log.info("Window closed")
+
+
+def _desktop_file_name() -> str:
+    """The launcher this window belongs to. Qt sends it as the Wayland app_id
+    and the X11 desktop file hint, and without it names the window after the
+    Python interpreter (#331)."""
+    return VICE_FLATPAK_ID if in_vice_flatpak() else "vice"
 
 
 def _start_webview_with_fallback(webview, gui, enable_gtk_workarounds) -> None:

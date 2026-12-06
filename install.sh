@@ -1048,7 +1048,7 @@ Terminal=false
 Categories=Game;Video;Recorder;AudioVideo;
 Keywords=clip;record;game;capture;gameplay;
 StartupNotify=true
-StartupWMClass=Vice
+StartupWMClass=vice-app
 DESKTOP_EOF
 
 # Refresh icon/desktop caches (harmless if tools not present).
