@@ -22,6 +22,7 @@ import asyncio
 import copy
 import glob
 import html
+import hashlib
 import json
 import logging
 import os
@@ -34,7 +35,7 @@ import tempfile
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
-from typing import Callable, Coroutine, Iterable, Optional
+from typing import Awaitable, Callable, Coroutine, Iterable, Optional
 from urllib.parse import quote, urlsplit
 
 from importlib.resources import files as _pkg_files
@@ -46,7 +47,8 @@ from . import keys as keystore
 from .editor import (DISCORD_MAX_BYTES, DISCORD_MAX_MB, DiscordTooLarge, EditorProjectStore,
                      ExportBusy, ExportManager, KeyBurn, Source, build_export_cmd,
                      canvas_for,
-                     default_export_name, discord_bitrates, project_extent,
+                     _panel_xy, default_export_name, discord_bitrates, program_key_intervals,
+                     project_extent,
                      sanitize_export_name, text_file_contents,
                      validate_project)
 from .media import communicate_with_timeout, probe_media, probe_media_detailed
@@ -62,7 +64,7 @@ from .runtime import actual_home_dir, load_user_systemd_env, resolve_path, sessi
 log = logging.getLogger("vice.share")
 
 # Config maps whose keys are user data rather than field names.
-FREE_MAP_KEYS = frozenset({"audio_track_volumes"})
+FREE_MAP_KEYS = frozenset({"audio_track_volumes", "keys_look"})
 UI_VERSION_TOKEN = "__VICE_VERSION__"
 
 
@@ -176,6 +178,9 @@ PROXY_DIR      = actual_home_dir() / ".cache" / "vice" / "proxies"
 DISCORD_SUBDIR = ".discord"
 # Scratch space for editor export jobs (drawtext sidecar files).
 EXPORT_WORK_DIR = actual_home_dir() / ".cache" / "vice" / "exports"
+# The key panel drawn for the clip viewer, by what it was drawn with, so the
+# viewer shows exactly what an export would burn in.
+KEY_PANEL_DIR  = actual_home_dir() / ".cache" / "vice" / "keypanel"
 HIGHLIGHTS_DIR = actual_home_dir() / ".local" / "share" / "vice" / "highlights"
 
 
@@ -569,26 +574,42 @@ def _trimmed_copy_path(path: Path) -> Path:
     return candidate
 
 
+def _png_size(path: Path) -> tuple[int, int]:
+    """Width and height from a PNG's header."""
+    with open(path, "rb") as fh:
+        head = fh.read(24)
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
+
+
 def _key_burn_for(project: dict, sources: dict, work: Path, accent: str,
-                  hidden: Iterable[str] = (), layout: str = "qwerty") -> Optional[KeyBurn]:
+                  hidden: Iterable[str] = (), layout: str = "qwerty",
+                  look: Optional[dict] = None,
+                  position: str = "bottom-left", size: float = 1.0) -> Optional[KeyBurn]:
     """The keyboard panel for an export, or None when no clip in it has keys
     or the panel cannot be drawn here."""
     intervals = {}
+    key_set = keystore.DEFAULT_KEY_SET
     for cid in sources:
         kept = keystore.load_sidecar(cid)
         if kept is not None:
             intervals[cid] = kept
+            # One panel for the whole export: the larger one when any clip in
+            # it was read for it, so none of its keys are left off.
+            if keystore.load_sidecar_set(cid) != keystore.DEFAULT_KEY_SET:
+                key_set = keystore.load_sidecar_set(cid)
     if not intervals:
         return None
     _, height, _ = canvas_for(project, sources)
     try:
         from .key_overlay import render_burn_assets
-        assets = render_burn_assets(work, accent, max(0.5, height / 1080), hidden, layout)
+        # The overlay's own size setting, scaled from a 1080p screen to the export.
+        assets = render_burn_assets(work, accent, max(0.25, height / 1080 * size), hidden, layout,
+                                    key_set, look)
     except Exception as exc:  # pycairo missing, or a drawing failure
         log.warning("Exporting without the keyboard panel: %s", exc)
         return None
     return KeyBurn(panel=assets["panel"], size=assets["size"], keys=assets["keys"],
-                   intervals=intervals)
+                   intervals=intervals, position=position)
 
 
 async def _video_bitrate(path: Path) -> Optional[int]:
@@ -1196,6 +1217,8 @@ class ShareServer:
         self.apply_config_cb: Optional[Callable[[], Coroutine]] = None
         # Injected so Settings can put the keyboard overlay into move mode.
         self.key_overlay_move_cb: Optional[Callable[[bool], None]] = None
+        # Settings' "Preview": (on, seconds) shows the overlay for a while.
+        self.key_overlay_preview_cb: Optional[Callable[[bool, float, Optional[dict]], Awaitable[None]]] = None
         # Starts installing the GSR Flatpak (Vice Flatpak only); False when it cannot.
         self.install_gsr_cb: Optional[Callable[[], bool]] = None
 
@@ -1244,7 +1267,10 @@ class ShareServer:
         r.add_post("/api/clips/{slug}/view",              self._api_view)
         r.add_get("/api/clips/{slug}/highlights",         self._api_get_highlights)
         r.add_get("/api/clips/{slug}/keys",               self._api_get_keys)
+        r.add_get("/api/clips/{slug}/keys/panel",         self._api_get_key_panel)
+        r.add_get("/api/keypanel/{digest}/{name}",        self._api_key_panel_file)
         r.add_post("/api/overlay/move",                   self._api_overlay_move)
+        r.add_post("/api/overlay/preview",                self._api_overlay_preview)
         r.add_post("/api/recorder/install-gsr",           self._api_install_gsr)
         r.add_post("/api/clips/{slug}/highlights",        self._api_add_highlight)
         r.add_patch("/api/clips/{slug}/highlights/{hid}", self._api_patch_highlight)
@@ -1561,11 +1587,71 @@ class ShareServer:
         if path is not None and path.exists():
             await self._broadcast_clip(slug, path)
 
+    def _export_key_style(self) -> tuple[list, str, dict, str, float]:
+        """hidden keys, layout, look, corner and size an export draws the
+        key panel with: the saved overlay settings."""
+        ov = self.cfg.overlay
+        hidden = (list(ov.keys_hidden) if ov.keys_preset in keystore.BUILTIN_PRESETS
+                  else [k for k in ov.keys_hidden if k in keystore.MOUSE_KEYS])
+        look = keystore.effective_look(ov.keys_look, ov.key_presets, ov.keys_preset)
+        return hidden, ov.keys_layout, look, ov.keys_position, ov.keys_scale
+
+    async def _api_get_key_panel(self, req: web.Request) -> web.Response:
+        """The key panel as an export would burn it into this clip: the
+        images, where they go in the frame, and each key's own image. The
+        viewer lays these over the video, so what it shows is the export."""
+        slug = req.match_info["slug"]
+        path = self._clips.get(slug)
+        if path is None or keystore.load_sidecar(slug) is None:
+            raise web.HTTPNotFound()
+        meta = await self._get_meta(slug, path)
+        width, height = int(meta.get("width") or 1920), int(meta.get("height") or 1080)
+        hidden, layout, look, position, size = self._export_key_style()
+        panel = keystore.load_sidecar_set(slug)
+        accent = req.query.get("accent", "") or self.cfg.sharing.embed_color or "#0099ff"
+        scale = max(0.25, height / 1080 * size)
+        digest = hashlib.sha1(json.dumps(
+            [panel, hidden, layout, look, accent, round(scale, 4)], sort_keys=True).encode()
+        ).hexdigest()[:16]
+        out = KEY_PANEL_DIR / digest
+        if not (out / "keys.json").exists():
+            try:
+                from .key_overlay import render_burn_assets
+                assets = await asyncio.to_thread(render_burn_assets, out, accent, scale, hidden,
+                                                 layout, panel, look)
+            except Exception as exc:  # pycairo missing, or a drawing failure
+                log.warning("Cannot draw the key panel for the viewer: %s", exc)
+                raise web.HTTPServiceUnavailable(text="the key panel cannot be drawn here")
+            index = {"size": list(assets["size"]),
+                     "keys": {k: [p.name, x, y, *_png_size(p)]
+                              for k, (p, x, y) in assets["keys"].items()}}
+            (out / "keys.json").write_text(json.dumps(index))
+        index = json.loads((out / "keys.json").read_text())
+        pw, ph = index["size"]
+        px, py = _panel_xy(position, width, height, pw, ph)
+        base = f"/api/keypanel/{digest}/"
+        return web.json_response({
+            "frame": [width, height],
+            "panel": {"url": base + "panel.png", "x": px, "y": py, "w": pw, "h": ph},
+            "keys": {k: {"url": base + name, "x": px + kx, "y": py + ky, "w": kw, "h": kh}
+                     for k, (name, kx, ky, kw, kh) in index["keys"].items()},
+        })
+
+    async def _api_key_panel_file(self, req: web.Request) -> web.Response:
+        digest, name = req.match_info["digest"], req.match_info["name"]
+        if not re.fullmatch(r"[0-9a-f]{16}", digest) or not re.fullmatch(r"[\w.-]+\.png", name):
+            raise web.HTTPNotFound()
+        path = KEY_PANEL_DIR / digest / name
+        if not path.is_file():
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
     async def _api_get_keys(self, req: web.Request) -> web.Response:
         slug = req.match_info["slug"]
         if slug not in self._clips:
             raise web.HTTPNotFound()
-        return web.json_response({"keys": keystore.load_sidecar(slug)})
+        return web.json_response({"keys": keystore.load_sidecar(slug),
+                                  "set": keystore.load_sidecar_set(slug)})
 
     async def _api_install_gsr(self, _: web.Request) -> web.Response:
         """Install the gpu-screen-recorder Flatpak. Progress arrives as
@@ -1581,6 +1667,19 @@ class ShareServer:
         if self.key_overlay_move_cb is None:
             return web.json_response({"ok": False})
         self.key_overlay_move_cb(bool(body.get("on")))
+        return web.json_response({"ok": True})
+
+    async def _api_overlay_preview(self, req: web.Request) -> web.Response:
+        body = await req.json()
+        if self.key_overlay_preview_cb is None:
+            return web.json_response({"ok": False})
+        try:
+            seconds = float(body.get("seconds", 30))
+        except (TypeError, ValueError):
+            seconds = 30.0
+        draft = body.get("overlay")
+        await self.key_overlay_preview_cb(bool(body.get("on")), seconds,
+                                          draft if isinstance(draft, dict) else None)
         return web.json_response({"ok": True})
 
     async def _broadcast_clip(self, slug: str, path: Path) -> None:
@@ -2191,17 +2290,18 @@ class ShareServer:
                 {"ok": False, "error": err or problem or "trim failed"})
 
         kept_keys = keystore.load_sidecar(slug)
+        kept_set = keystore.load_sidecar_set(slug)
         if as_copy:
             target = _trimmed_copy_path(path)
             tmp.replace(target)
             if kept_keys is not None:
-                keystore.save_sidecar(target.stem, keystore.cut_intervals(kept_keys, start, end))
+                keystore.save_sidecar(target.stem, keystore.cut_intervals(kept_keys, start, end), kept_set)
             self.add_clip(target, self._clip_game(slug), session=slug in self._clip_games)
             return web.json_response({"ok": True, "slug": target.stem, "copy": True})
 
         tmp.replace(path)
         if kept_keys is not None:
-            keystore.save_sidecar(slug, keystore.cut_intervals(kept_keys, start, end))
+            keystore.save_sidecar(slug, keystore.cut_intervals(kept_keys, start, end), kept_set)
         # Clear cached thumbnail and metadata so they regenerate on next access
         _purge_slug_thumbs(slug)
         _purge_slug_proxies(slug)
@@ -2862,7 +2962,13 @@ class ShareServer:
         if body.get("keys"):
             key_burn = await asyncio.to_thread(
                 _key_burn_for, project, sources, work / "keys", accent,
-                self.cfg.overlay.keys_hidden, self.cfg.overlay.keys_layout)
+                (self.cfg.overlay.keys_hidden
+                 if self.cfg.overlay.keys_preset in keystore.BUILTIN_PRESETS
+                 else [k for k in self.cfg.overlay.keys_hidden if k in keystore.MOUSE_KEYS]),
+                self.cfg.overlay.keys_layout,
+                keystore.effective_look(self.cfg.overlay.keys_look, self.cfg.overlay.key_presets,
+                                        self.cfg.overlay.keys_preset),
+                self.cfg.overlay.keys_position, self.cfg.overlay.keys_scale)
         try:
             cmd = build_export_cmd(project, sources, tmp,
                                    accent=accent,
@@ -2874,6 +2980,17 @@ class ShareServer:
             shutil.rmtree(work, ignore_errors=True)
             return web.json_response({"ok": False, "error": str(exc)}, status=400)
         add_to_library = bool(body.get("add_to_library"))
+        # An export that leaves the keys out of the picture keeps them beside
+        # it instead, so the new clip can show them or burn them in later.
+        # One that burns them in keeps nothing: they would show twice.
+        kept_keys: list = []
+        kept_set = keystore.DEFAULT_KEY_SET
+        if key_burn is None:
+            by_clip = {cid: k for cid in sources if (k := keystore.load_sidecar(cid))}
+            kept_keys = program_key_intervals(project, by_clip)
+            for cid in by_clip:
+                if keystore.load_sidecar_set(cid) != keystore.DEFAULT_KEY_SET:
+                    kept_set = keystore.load_sidecar_set(cid)
 
         async def on_done(path: Path) -> Optional[dict]:
             target = path
@@ -2886,6 +3003,8 @@ class ShareServer:
                 target = copy
             elif location != "library":
                 return None
+            if kept_keys:
+                keystore.save_sidecar(target.stem, kept_keys, kept_set)
             self.add_clip(target)
             meta = await self._get_meta(target.stem, target)
             return self._clip_json(target.stem, target, meta)
