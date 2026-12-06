@@ -1,3 +1,5 @@
+import {ACCENTS, type AccentName} from '../theme/accents';
+
 /**
  * The keyboard overlay's layout, the same one vice/keys.py draws on screen.
  * Rows of [key id, label, width in key units]; a null id is a gap.
@@ -44,6 +46,32 @@ export function keyLayoutRows(name: unknown): typeof KEY_LAYOUT {
 }
 
 export type KeyInterval = [number, number, string];
+
+/**
+ * How a clip's keys are drawn: a size (1 is the default) and one of the five
+ * accents, or null to follow the app's accent (#209).
+ */
+export interface KeyLook {
+  scale: number;
+  accent: AccentName | null;
+}
+
+export const DEFAULT_KEY_LOOK: KeyLook = {scale: 1, accent: null};
+
+/** The CSS custom properties that draw a key in a look. */
+export function keyLookVars(look: KeyLook): Record<string, string> {
+  const vars: Record<string, string> = {'--key-scale': String(look.scale)};
+  if (look.accent) {
+    const ramp = ACCENTS[look.accent];
+    Object.assign(vars, {
+      '--vice-secondary-container': ramp.secondaryContainer,
+      '--vice-on-secondary-container': ramp.onSecondaryContainer,
+      '--color-accent': ramp.base,
+      '--color-on-accent': ramp.onBase,
+    });
+  }
+  return vars;
+}
 
 /** Keys held at `time`, from intervals sorted by start. */
 export function keysAt(intervals: KeyInterval[], time: number): Set<string> {

@@ -571,24 +571,33 @@ def _trimmed_copy_path(path: Path) -> Path:
 
 def _key_burn_for(project: dict, sources: dict, work: Path, accent: str,
                   hidden: Iterable[str] = (), layout: str = "qwerty") -> Optional[KeyBurn]:
-    """The keyboard panel for an export, or None when no clip in it has keys
-    or the panel cannot be drawn here."""
-    intervals = {}
+    """The keyboard panels for an export, or None when no clip in it has keys
+    or the panels cannot be drawn here. Each clip is drawn in its own look,
+    and a look the app's accent does not cover falls back to *accent*."""
+    intervals, looks = {}, {}
     for cid in sources:
         kept = keystore.load_sidecar(cid)
         if kept is not None:
             intervals[cid] = kept
+            looks[cid] = keystore.load_look(cid)
     if not intervals:
         return None
     _, height, _ = canvas_for(project, sources)
+    base_scale = max(0.5, height / 1080)
     try:
-        from .key_overlay import render_burn_assets
-        assets = render_burn_assets(work, accent, max(0.5, height / 1080), hidden, layout)
+        from .key_overlay import accent_hex, render_burn_assets
+        names, assets = {}, {}
+        for cid, look in looks.items():
+            colour = accent_hex(look["accent"]) or accent
+            scale = round(base_scale * look["scale"], 3)
+            name = f"{colour}@{scale}"
+            if name not in assets:
+                assets[name] = render_burn_assets(work / f"look-{len(assets)}", colour, scale, hidden, layout)
+            names[cid] = name
     except Exception as exc:  # pycairo missing, or a drawing failure
         log.warning("Exporting without the keyboard panel: %s", exc)
         return None
-    return KeyBurn(panel=assets["panel"], size=assets["size"], keys=assets["keys"],
-                   intervals=intervals)
+    return KeyBurn(looks=names, assets=assets, intervals=intervals)
 
 
 async def _video_bitrate(path: Path) -> Optional[int]:
@@ -1244,6 +1253,7 @@ class ShareServer:
         r.add_post("/api/clips/{slug}/view",              self._api_view)
         r.add_get("/api/clips/{slug}/highlights",         self._api_get_highlights)
         r.add_get("/api/clips/{slug}/keys",               self._api_get_keys)
+        r.add_post("/api/clips/{slug}/keys/look",         self._api_set_key_look)
         r.add_post("/api/overlay/move",                   self._api_overlay_move)
         r.add_post("/api/recorder/install-gsr",           self._api_install_gsr)
         r.add_post("/api/clips/{slug}/highlights",        self._api_add_highlight)
@@ -1565,7 +1575,22 @@ class ShareServer:
         slug = req.match_info["slug"]
         if slug not in self._clips:
             raise web.HTTPNotFound()
-        return web.json_response({"keys": keystore.load_sidecar(slug)})
+        return web.json_response({"keys": keystore.load_sidecar(slug),
+                                  "look": keystore.load_look(slug)})
+
+    async def _api_set_key_look(self, req: web.Request) -> web.Response:
+        slug = req.match_info["slug"]
+        if slug not in self._clips:
+            raise web.HTTPNotFound()
+        try:
+            body = await req.json()
+        except ValueError:
+            body = None
+        saved = keystore.save_look(slug, body if isinstance(body, dict) else {})
+        if saved is None:
+            return web.json_response({"ok": False, "error": "this clip has no keys saved"},
+                                     status=404)
+        return web.json_response({"ok": True, "look": saved})
 
     async def _api_install_gsr(self, _: web.Request) -> web.Response:
         """Install the gpu-screen-recorder Flatpak. Progress arrives as
@@ -2195,7 +2220,8 @@ class ShareServer:
             target = _trimmed_copy_path(path)
             tmp.replace(target)
             if kept_keys is not None:
-                keystore.save_sidecar(target.stem, keystore.cut_intervals(kept_keys, start, end))
+                keystore.save_sidecar(target.stem, keystore.cut_intervals(kept_keys, start, end),
+                                      keystore.load_look(slug))
             self.add_clip(target, self._clip_game(slug), session=slug in self._clip_games)
             return web.json_response({"ok": True, "slug": target.stem, "copy": True})
 

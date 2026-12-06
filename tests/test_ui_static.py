@@ -545,7 +545,7 @@ class DesignTokenTests(unittest.TestCase):
 
     # Set outside the theme provider, with a fallback: by a component's inline
     # style, or by the pre-paint bootstrap in index.html.
-    LOCAL = {"chip", "filled", "boot-accent"}
+    LOCAL = {"chip", "filled", "boot-accent", "key-scale"}
 
     def test_no_css_variable_is_referenced_that_does_not_exist(self) -> None:
         bundle = BUNDLE_CSS.read_text()

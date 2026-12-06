@@ -19,7 +19,8 @@ import {ContextMenu} from './ContextMenu';
 import {usePlaylistToggleItems} from '../state/playlistItems';
 import {GameTagModal} from './GameTagModal';
 import {KeyOverlay} from './KeyOverlay';
-import type {KeyInterval} from '../lib/keyLayout';
+import {KeyLookControls} from './KeyLookControls';
+import {DEFAULT_KEY_LOOK, type KeyInterval, type KeyLook} from '../lib/keyLayout';
 import {InlineRename} from './InlineRename';
 import {t, tNode} from '../lib/i18n';
 
@@ -149,6 +150,8 @@ export function Viewer(props: ViewerProps) {
   const failed = useVideoFailure(videoRef, mounted);
   const [keysShown, setKeysShown] = useState(storedKeysShown);
   const [keyIntervals, setKeyIntervals] = useState<KeyInterval[] | null>(null);
+  const [keyLook, setKeyLook] = useState<KeyLook>(DEFAULT_KEY_LOOK);
+  const [keyLookOpen, setKeyLookOpen] = useState(false);
 
   const index = clip ? clips.findIndex(c => c.slug === clip.slug) : -1;
   const open = props.clip !== null;
@@ -188,16 +191,29 @@ export function Viewer(props: ViewerProps) {
   const keysSlug = clip?.keys ? clip.slug : null;
   useEffect(() => {
     setKeyIntervals(null);
+    setKeyLook(DEFAULT_KEY_LOOK);
     if (!keysSlug) return;
     let live = true;
     void api
       .clipKeys(keysSlug)
-      .then(keys => live && setKeyIntervals(keys ?? null))
+      .then(found => {
+        if (!live) return;
+        setKeyIntervals(found.keys ?? null);
+        setKeyLook(found.look ?? DEFAULT_KEY_LOOK);
+      })
       .catch(err => console.debug('Loading the clip keys failed', err));
     return () => {
       live = false;
     };
   }, [keysSlug]);
+
+  const changeKeyLook = (next: KeyLook) => {
+    if (!keysSlug) return;
+    setKeyLook(next);
+    api
+      .setClipKeyLook(keysSlug, next)
+      .catch(err => props.notify(t('viewer.errKeyLook'), (err as Error).message, 'error'));
+  };
 
   // Release the decoder when the viewer goes, not merely pause it.
   useEffect(() => {
@@ -676,7 +692,7 @@ export function Viewer(props: ViewerProps) {
             ) : null}
 
             {keyIntervals && keysShown && !failed ? (
-              <KeyOverlay video={videoRef} intervals={keyIntervals} />
+              <KeyOverlay video={videoRef} intervals={keyIntervals} look={keyLook} />
             ) : null}
 
             {failed ? (
@@ -830,6 +846,22 @@ export function Viewer(props: ViewerProps) {
                 <button type="button" className="btn btn-quiet btn-sm" onClick={() => setTagging(clip)}>
                   {t('viewer.game')}
                 </button>
+                {keyIntervals && keysShown ? (
+                  <div className="key-look-anchor" onClick={e => e.stopPropagation()}>
+                    <button
+                      type="button"
+                      className="btn btn-quiet btn-sm"
+                      aria-expanded={keyLookOpen}
+                      onClick={() => setKeyLookOpen(!keyLookOpen)}>
+                      {t('viewer.keysLook')}
+                    </button>
+                    {keyLookOpen ? (
+                      <div className="key-look-pop">
+                        <KeyLookControls look={keyLook} onChange={changeKeyLook} />
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 <button type="button" className="btn btn-quiet btn-sm" onClick={() => props.onTrim(clip)}>
                   {t('viewer.trim')}
                 </button>

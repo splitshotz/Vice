@@ -141,18 +141,28 @@ def sidecar_path(slug: str) -> Path:
     return KEYS_DIR / f"{slug}.json"
 
 
-def save_sidecar(slug: str, intervals: list[list]) -> None:
-    """Write a clip's keys, readable by the user only."""
-    KEYS_DIR.mkdir(parents=True, exist_ok=True)
-    path = sidecar_path(slug)
-    tmp = path.with_suffix(".json.tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as fh:
-        json.dump({"version": 1, "keys": intervals}, fh)
-    tmp.replace(path)
+# How a clip's keys are drawn in the viewer and in an export: a size multiplier
+# and one of the five accents, or None to follow the app's accent (#209).
+ACCENT_NAMES = ("blue", "purple", "green", "red", "orange")
+SCALE_MIN, SCALE_MAX = 0.5, 3.0
 
 
-def load_sidecar(slug: str) -> Optional[list[list]]:
+def normalize_look(look) -> dict:
+    out = {"scale": 1.0, "accent": None}
+    if not isinstance(look, dict):
+        return out
+    try:
+        scale = float(look.get("scale", 1.0))
+    except (TypeError, ValueError):
+        scale = 1.0
+    if scale == scale:  # NaN is the only number not equal to itself
+        out["scale"] = round(min(max(scale, SCALE_MIN), SCALE_MAX), 2)
+    if look.get("accent") in ACCENT_NAMES:
+        out["accent"] = look["accent"]
+    return out
+
+
+def _read_raw(slug: str) -> Optional[dict]:
     try:
         data = json.loads(sidecar_path(slug).read_text())
     except FileNotFoundError:
@@ -160,10 +170,47 @@ def load_sidecar(slug: str) -> Optional[list[list]]:
     except (OSError, ValueError) as exc:
         log.warning("Cannot read the keys saved with %s: %s", slug, exc)
         return None
-    keys = data.get("keys") if isinstance(data, dict) else None
+    return data if isinstance(data, dict) else None
+
+
+def save_sidecar(slug: str, intervals: list[list], look: Optional[dict] = None) -> None:
+    """Write a clip's keys, readable by the user only. Without a *look* the
+    clip keeps the one it already has, so a trim or rename does not reset it."""
+    if look is None:
+        existing = _read_raw(slug)
+        look = existing.get("look") if existing else None
+    KEYS_DIR.mkdir(parents=True, exist_ok=True)
+    path = sidecar_path(slug)
+    tmp = path.with_suffix(".json.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        json.dump({"version": 2, "keys": intervals, "look": normalize_look(look)}, fh)
+    tmp.replace(path)
+
+
+def load_sidecar(slug: str) -> Optional[list[list]]:
+    data = _read_raw(slug)
+    if data is None:
+        return None
+    keys = data.get("keys")
     if not isinstance(keys, list):
         return None
     return [k for k in keys if isinstance(k, list) and len(k) == 3 and k[2] in LAYOUT_KEYS]
+
+
+def load_look(slug: str) -> dict:
+    data = _read_raw(slug)
+    return normalize_look(data.get("look") if data else None)
+
+
+def save_look(slug: str, look) -> Optional[dict]:
+    """Change how a clip's keys are drawn. None when the clip has no keys."""
+    intervals = load_sidecar(slug)
+    if intervals is None:
+        return None
+    saved = normalize_look(look)
+    save_sidecar(slug, intervals, saved)
+    return saved
 
 
 def move_sidecar(old_slug: str, new_slug: str) -> None:

@@ -52,6 +52,12 @@ def _accents() -> dict:
         return {}
 
 
+def accent_hex(name: str | None) -> str | None:
+    """The primary colour of one of the five accents, or None if unknown."""
+    entry = _accents().get(name or "")
+    return entry.get("base") if entry else None
+
+
 def ramp_for(accent: str) -> dict:
     """The generated scheme whose primary is *accent*, blue otherwise."""
     schemes = _accents()

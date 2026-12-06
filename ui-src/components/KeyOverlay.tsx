@@ -1,7 +1,7 @@
-import {useEffect, useRef, type RefObject} from 'react';
+import {useEffect, useRef, type CSSProperties, type RefObject} from 'react';
 
 import {t} from '../lib/i18n';
-import {keyLayoutRows, keysAt, type KeyInterval} from '../lib/keyLayout';
+import {DEFAULT_KEY_LOOK, keyLayoutRows, keyLookVars, keysAt, type KeyInterval, type KeyLook} from '../lib/keyLayout';
 import {useStore} from '../state/store';
 
 /**
@@ -14,9 +14,11 @@ import {useStore} from '../state/store';
 export function KeyOverlay({
   video,
   intervals,
+  look = DEFAULT_KEY_LOOK,
 }: {
   video: RefObject<HTMLVideoElement | null>;
   intervals: KeyInterval[];
+  look?: KeyLook;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const {state} = useStore();
@@ -43,7 +45,12 @@ export function KeyOverlay({
   }, [video, intervals]);
 
   return (
-    <div className="key-overlay" ref={root} aria-label={t('viewer.keysAria')} role="img">
+    <div
+      className="key-overlay"
+      ref={root}
+      style={keyLookVars(look) as CSSProperties}
+      aria-label={t('viewer.keysAria')}
+      role="img">
       {keyLayoutRows(layout).map((row, r) => (
         <div className="key-overlay-row" key={r}>
           {row.map(([id, label, span], k) =>

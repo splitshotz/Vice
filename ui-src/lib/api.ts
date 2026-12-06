@@ -1,4 +1,5 @@
 import type {Clip, Config, Highlight, Image, Playlist, Status} from './types';
+import type {KeyInterval, KeyLook} from './keyLayout';
 
 /**
  * The daemon's local HTTP API. Every call is same-origin: the public server
@@ -130,8 +131,10 @@ export const api = {
     }),
 
   /** [[from, to, key], ...] in seconds from the clip's start, or null. */
-  clipKeys: async (slug: string) =>
-    (await request<{keys: [number, number, string][] | null}>(`/api/clips/${enc(slug)}/keys`)).keys,
+  clipKeys: (slug: string) =>
+    request<{keys: KeyInterval[] | null; look: KeyLook}>(`/api/clips/${enc(slug)}/keys`),
+  setClipKeyLook: (slug: string, look: KeyLook) =>
+    post<{ok: boolean; look: KeyLook}>(`/api/clips/${enc(slug)}/keys/look`, look),
   moveKeyOverlay: (on: boolean) => post<{ok: boolean}>('/api/overlay/move', {on}),
   /** Vice Flatpak only. Progress arrives as gsr_install WebSocket events. */
   installGsr: () => post<{ok: boolean; error?: string}>('/api/recorder/install-gsr'),

@@ -8,6 +8,7 @@ import {createEditorEngine, type EditorEngine} from '../engine/editor';
 import {ED_FONTS, ED_SWATCHES, edFmt} from '../engine/editorConstants';
 import type {EdSnapshot, EdTab} from '../engine/editorTypes';
 import {Modal} from '../components/Modal';
+import {KeyLookForClips} from '../components/KeyLookControls';
 import {IconClose} from '../components/Icons';
 import {Select, TextField, Toggle} from '../components/settings/Fields';
 import {t} from '../lib/i18n';
@@ -454,9 +455,11 @@ function ExportModal({
   const {state} = useStore();
   const mb = Number(state.config?.sharing?.discord_max_mb) || 20;
   const [showKeys, setShowKeys] = useState(true);
-  const projectHasKeys =
-    open &&
-    Boolean(engine.project()?.items.some(item => item.clipId && clipsWithKeys.includes(item.clipId)));
+  const keyedSlugs = open
+    ? [...new Set((engine.project()?.items ?? []).flatMap(item =>
+        item.clipId && clipsWithKeys.includes(item.clipId) ? [item.clipId] : []))]
+    : [];
+  const projectHasKeys = keyedSlugs.length > 0;
   const [phase, setPhase] = useState<'form' | 'busy' | 'done'>('form');
   const [progress, setProgress] = useState(0);
   const [donePath, setDonePath] = useState('');
@@ -635,10 +638,13 @@ function ExportModal({
             </label>
           ) : null}
           {projectHasKeys ? (
-            <label className="ed-export-field">
-              <span>{t('editor.exportKeys')}</span>
-              <Toggle label={t('editor.exportKeys')} checked={showKeys} onChange={setShowKeys} />
-            </label>
+            <>
+              <label className="ed-export-field">
+                <span>{t('editor.exportKeys')}</span>
+                <Toggle label={t('editor.exportKeys')} checked={showKeys} onChange={setShowKeys} />
+              </label>
+              <KeyLookForClips slugs={keyedSlugs} />
+            </>
           ) : null}
           <label className="ed-export-field">
             <span>{t('editor.discordOptimize', {mb})}</span>

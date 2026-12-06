@@ -89,11 +89,13 @@ def font_file(fonts: Path, font: str, weight: int) -> Path:
 
 @dataclass
 class KeyBurn:
-    """The keyboard panel to burn into an export (#209): rendered images
-    from key_overlay.render_burn_assets and each clip's saved keys."""
-    panel: Path
-    size: tuple[int, int]
-    keys: dict[str, tuple[Path, int, int]]
+    """The keyboard panels to burn into an export (#209). Each clip with keys
+    has a look (its size and colour), and each distinct look is rendered once
+    by key_overlay.render_burn_assets. ``looks`` maps a clip id to a look name,
+    ``assets`` maps the name to that look's PNGs and positions, and
+    ``intervals`` holds each clip's saved keys."""
+    looks: dict[str, str]
+    assets: dict[str, dict]
     intervals: dict[str, list]
 
 
@@ -674,38 +676,44 @@ def _windows(spans: list[tuple[float, float]]) -> str:
 def _burn_keys(lines: list[str], ctx: "_GraphCtx", cur: str, burn: KeyBurn,
                program: list[dict], w: int, h: int, first_input: int,
                image_inputs: list[Path]) -> str:
-    """Lay the keyboard panel over the program while a clip with saved keys
-    is on it, and each held key over the panel while it was held. Only the
-    program track counts, since that is the footage being watched."""
-    panel_spans: list[tuple[float, float]] = []
-    held: dict[str, list[tuple[float, float]]] = {}
+    """Lay each look's keyboard panel over the program while a clip with that
+    look and saved keys is on it, and each held key over its panel while it
+    was held. Only the program track counts, since that is the footage being
+    watched."""
+    panel_spans: dict[str, list[tuple[float, float]]] = {}
+    held: dict[tuple[str, str], list[tuple[float, float]]] = {}
     for it in program:
-        if it["kind"] != "clip" or it.get("clipId") not in burn.intervals:
+        cid = it.get("clipId")
+        if it["kind"] != "clip" or cid not in burn.intervals:
             continue
+        look = burn.looks[cid]
         start, end = it["start"], it["start"] + it["dur"]
-        panel_spans.append((start, end))
-        for a, b, key in burn.intervals[it["clipId"]]:
+        panel_spans.setdefault(look, []).append((start, end))
+        for a, b, key in burn.intervals[cid]:
             ta = max(start, start + a - it["offset"])
             tb = min(end, start + b - it["offset"])
-            if tb > ta and key in burn.keys:
-                held.setdefault(key, []).append((_r3(ta), _r3(tb)))
-    if not panel_spans:
-        return cur
+            if tb > ta and key in burn.assets[look]["keys"]:
+                held.setdefault((look, key), []).append((_r3(ta), _r3(tb)))
     # Bottom left, the overlay's own default, sized to the export.
-    pw, ph = burn.size
-    px, py = round(32 * h / 1080), h - ph - round(32 * h / 1080)
-    image_inputs.append(burn.panel)
-    lbl = ctx.label("k")
-    lines.append(f"[{cur}][{first_input}:v]overlay=x={px}:y={py}:"
-                 f"enable='{_windows(panel_spans)}'[{lbl}]")
-    cur = lbl
-    for key in sorted(held):
-        path, kx, ky = burn.keys[key]
-        image_inputs.append(path)
+    margin = round(32 * h / 1080)
+    for look, spans in panel_spans.items():
+        assets = burn.assets[look]
+        pw, ph = assets["size"]
+        px, py = margin, h - ph - margin
+        image_inputs.append(assets["panel"])
         lbl = ctx.label("k")
         lines.append(f"[{cur}][{first_input + len(image_inputs) - 1}:v]"
-                     f"overlay=x={px + kx}:y={py + ky}:enable='{_windows(held[key])}'[{lbl}]")
+                     f"overlay=x={px}:y={py}:enable='{_windows(spans)}'[{lbl}]")
         cur = lbl
+        for (held_look, key), key_spans in held.items():
+            if held_look != look:
+                continue
+            path, kx, ky = assets["keys"][key]
+            image_inputs.append(path)
+            lbl = ctx.label("k")
+            lines.append(f"[{cur}][{first_input + len(image_inputs) - 1}:v]"
+                         f"overlay=x={px + kx}:y={py + ky}:enable='{_windows(key_spans)}'[{lbl}]")
+            cur = lbl
     return cur
 
 

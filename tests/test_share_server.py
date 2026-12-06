@@ -3510,3 +3510,31 @@ class XdgOpenTests(unittest.IsolatedAsyncioTestCase):
                 self.assertLogs("vice.share", level="WARNING") as logs:
             await _share._xdg_open(Path(self.tmp.name))
         self.assertIn("exited 4", "\n".join(logs.output))
+
+
+@unittest.skipUnless(ShareServer is not None, "aiohttp missing")
+class KeyLookApiTests(unittest.IsolatedAsyncioTestCase):
+    async def test_keys_come_with_their_look_and_the_look_can_be_saved(self) -> None:
+        import vice.keys as keystore
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.object(keystore, "KEYS_DIR", root / "keys"):
+                server = ShareServer(Config())
+                server._clips["Vice_Clip_1"] = root / "Vice_Clip_1.mp4"
+                server._clips["Vice_Clip_2"] = root / "Vice_Clip_2.mp4"
+                keystore.save_sidecar("Vice_Clip_1", [[0.0, 1.0, "W"]])
+
+                req = mock.MagicMock()
+                req.match_info = {"slug": "Vice_Clip_1"}
+                body = json.loads((await server._api_get_keys(req)).text)
+                self.assertEqual(body["look"], {"scale": 1.0, "accent": None})
+                self.assertEqual(body["keys"], [[0.0, 1.0, "W"]])
+
+                req.json = mock.AsyncMock(return_value={"scale": 2.5, "accent": "orange"})
+                saved = json.loads((await server._api_set_key_look(req)).text)
+                self.assertEqual(saved, {"ok": True, "look": {"scale": 2.5, "accent": "orange"}})
+                self.assertEqual(keystore.load_look("Vice_Clip_1"), {"scale": 2.5, "accent": "orange"})
+
+                req.match_info = {"slug": "Vice_Clip_2"}
+                resp = await server._api_set_key_look(req)
+                self.assertEqual(resp.status, 404)

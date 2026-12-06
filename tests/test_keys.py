@@ -323,7 +323,7 @@ class KeyBurnExportTests(unittest.TestCase):
             scheme = _accents()["green"]
             assets = render_burn_assets(root / "keys", scheme["base"], 360 / 1080)
             # W held from 2.0 to 2.6 s of the source: 1.5 to 2.1 s of the timeline.
-            burn = KeyBurn(panel=assets["panel"], size=assets["size"], keys=assets["keys"],
+            burn = KeyBurn(looks={"Clip": "green"}, assets={"green": assets},
                            intervals={"Clip": [[2.0, 2.6, "W"]]})
             out = root / "out.mp4"
             cmd = build_export_cmd(project, sources, out, text_dir=root, key_burn=burn)
@@ -369,8 +369,146 @@ class KeyBurnForExportTests(unittest.TestCase):
                     keys.save_sidecar("B", [[0, 1, "W"]])
                     burn = _share._key_burn_for(project, sources, root / "w", "#8ab9f3")
                 self.assertEqual(burn.intervals, {"B": [[0, 1, "W"]]})
-                self.assertTrue(burn.panel.exists())
-                self.assertEqual(len(burn.keys), 17)
+                assets = burn.assets[burn.looks["B"]]
+                self.assertTrue(assets["panel"].exists())
+                self.assertEqual(len(assets["keys"]), 17)
+
+
+@unittest.skipUnless(ShareServer is not None, "aiohttp missing")
+class KeyLookTests(unittest.TestCase):
+    """How a clip's keys are drawn: stored beside the keys, kept by trims,
+    and used by the export in place of the app's accent."""
+
+    def test_a_clip_without_a_saved_look_draws_the_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(keys, "KEYS_DIR", Path(tmp)):
+                self.assertEqual(keys.load_look("nothing"), {"scale": 1.0, "accent": None})
+                keys.save_sidecar("Clip", [[0, 1, "W"]])
+                self.assertEqual(keys.load_look("Clip"), {"scale": 1.0, "accent": None})
+
+    def test_a_look_is_clamped_and_checked(self):
+        self.assertEqual(keys.normalize_look({"scale": 9, "accent": "red"}),
+                         {"scale": 3.0, "accent": "red"})
+        self.assertEqual(keys.normalize_look({"scale": 0.1, "accent": "pink"}),
+                         {"scale": 0.5, "accent": None})
+        self.assertEqual(keys.normalize_look({"scale": float("nan")}),
+                         {"scale": 1.0, "accent": None})
+        self.assertEqual(keys.normalize_look("not a dict"), {"scale": 1.0, "accent": None})
+
+    def test_saving_keys_again_keeps_the_look(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(keys, "KEYS_DIR", Path(tmp)):
+                keys.save_sidecar("Clip", [[0, 1, "W"]], {"scale": 1.5, "accent": "green"})
+                keys.save_sidecar("Clip", [[0, 0.5, "W"]])
+                self.assertEqual(keys.load_look("Clip"), {"scale": 1.5, "accent": "green"})
+                self.assertEqual(keys.load_sidecar("Clip"), [[0, 0.5, "W"]])
+
+    def test_save_look_needs_keys_to_exist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(keys, "KEYS_DIR", Path(tmp)):
+                self.assertIsNone(keys.save_look("Clip", {"scale": 2}))
+                keys.save_sidecar("Clip", [[0, 1, "W"]])
+                self.assertEqual(keys.save_look("Clip", {"scale": 2, "accent": "purple"}),
+                                 {"scale": 2.0, "accent": "purple"})
+                self.assertEqual(keys.load_sidecar("Clip"), [[0, 1, "W"]])
+
+    def test_each_clip_is_burned_in_its_own_look(self):
+        try:
+            import cairo  # noqa: F401
+        except ImportError:
+            self.skipTest("pycairo missing")
+        from vice.editor import Source
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.object(keys, "KEYS_DIR", root / "keys"):
+                sources = {"A": Source(root / "A.mp4", 5, 1920, 1080, True),
+                           "B": Source(root / "B.mp4", 5, 1920, 1080, True)}
+                project = {"items": [], "tracks": []}
+                keys.save_sidecar("A", [[0, 1, "W"]], {"scale": 1.0, "accent": "green"})
+                keys.save_sidecar("B", [[0, 1, "A"]], {"scale": 2.0, "accent": None})
+                with mock.patch.object(_share, "canvas_for", return_value=(1920, 1080, 1080)):
+                    burn = _share._key_burn_for(project, sources, root / "w", "#ffb3ad")
+                self.assertNotEqual(burn.looks["A"], burn.looks["B"])
+                small = burn.assets[burn.looks["A"]]
+                large = burn.assets[burn.looks["B"]]
+                self.assertGreater(large["size"][0], small["size"][0])
+                # Clip B has no accent of its own, so it takes the export's.
+                self.assertIn("#ffb3ad", burn.looks["B"])
+                from vice.key_overlay import accent_hex
+                self.assertIn(accent_hex("green"), burn.looks["A"])
+
+    def test_two_clips_in_two_looks_export_with_both_panels(self):
+        try:
+            import cairo  # noqa: F401
+        except ImportError:
+            self.skipTest("pycairo missing")
+        from vice.editor import KeyBurn, Source, build_export_cmd, validate_project
+        from vice.key_overlay import _accents, render_burn_assets
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sources = {}
+            for cid in ("A", "B"):
+                src = root / f"{cid}.mp4"
+                subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                                "color=c=gray:size=640x360:rate=30:duration=4",
+                                "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+                                "-t", "4", "-c:v", "libx264", "-preset", "ultrafast",
+                                "-pix_fmt", "yuv420p", "-c:a", "aac", str(src)],
+                               check=True, timeout=30)
+                sources[cid] = Source(src, 4.0, 640, 360, True, 1)
+            raw = {"version": 1,
+                   "tracks": [{"id": "T1", "type": "text", "label": "T1"},
+                              {"id": "V1", "type": "video", "label": "V1"},
+                              {"id": "A1", "type": "audio", "label": "A1"}],
+                   "items": [{"id": "i1", "kind": "clip", "trackId": "V1", "clipId": "A",
+                              "start": 0.0, "dur": 2.0, "offset": 0.0},
+                             {"id": "i2", "kind": "clip", "trackId": "V1", "clipId": "B",
+                              "start": 2.0, "dur": 2.0, "offset": 0.0}]}
+            project, errors = validate_project(raw, sources)
+            self.assertEqual(errors, [])
+            green, red = _accents()["green"], _accents()["red"]
+            small = render_burn_assets(root / "small", green["base"], 360 / 1080)
+            large = render_burn_assets(root / "large", red["base"], 2 * 360 / 1080)
+            burn = KeyBurn(looks={"A": "small", "B": "large"},
+                           assets={"small": small, "large": large},
+                           intervals={"A": [[0.2, 1.0, "W"]], "B": [[0.2, 1.0, "W"]]})
+            out = root / "out.mp4"
+            subprocess.run(build_export_cmd(project, sources, out, text_dir=root, key_burn=burn),
+                           check=True, timeout=120, capture_output=True)
+
+            def pixel(at, x, y):
+                raw_px = subprocess.check_output(
+                    ["ffmpeg", "-v", "error", "-ss", str(at), "-i", str(out), "-frames:v", "1",
+                     "-vf", f"format=rgb24,crop=1:1:{x}:{y}", "-f", "rawvideo",
+                     "-pix_fmt", "rgb24", "-"])
+                return tuple(raw_px[:3])
+
+            def near(rgb, hex_colour):
+                want = tuple(int(hex_colour[i:i + 2], 16) for i in (1, 3, 5))
+                return max(abs(a - b) for a, b in zip(rgb, want)) <= 24
+
+            # Idle keys sit on each panel's own fill. Sample inside the W cap of
+            # each, where the panel's rounded corner cannot reach.
+            def cap_point(assets, bottom_margin_px):
+                _, kx, ky = assets["keys"]["W"]
+                pw, ph = assets["size"]
+                return kx + 4, (360 - ph - bottom_margin_px) + ky + 5
+
+            m = round(32 * 360 / 1080)
+            x, y = cap_point(small, m)
+            self.assertTrue(near(pixel(0.7, x, y), green["secondaryContainer"]))
+            x, y = cap_point(large, m)
+            self.assertTrue(near(pixel(2.7, x, y), red["secondaryContainer"]))
+            self.assertGreater(large["size"][0], small["size"][0])
+
+    def test_a_trim_into_a_new_clip_keeps_the_look(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(keys, "KEYS_DIR", Path(tmp)):
+                keys.save_sidecar("Clip", [[0.5, 1.5, "W"]], {"scale": 2.0, "accent": "red"})
+                cut = keys.cut_intervals(keys.load_sidecar("Clip"), 0.0, 1.0)
+                keys.save_sidecar("Clip-trim", cut, keys.load_look("Clip"))
+                self.assertEqual(keys.load_look("Clip-trim"), {"scale": 2.0, "accent": "red"})
+
 
 
 _FAKE_OVERLAY = r'''

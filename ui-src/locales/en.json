@@ -320,6 +320,7 @@
     "useColour": "Use {color}",
     "highlightsHeading": "Highlights",
     "keys": "Keys",
+    "keysLook": "Keys look",
     "keysAria": "Keys pressed during the clip",
     "trim": "Trim",
     "playlist": "Playlist",
@@ -351,6 +352,7 @@
     "frameSaved": "Frame saved and copied",
     "frameSavedNotCopied": "Frame saved, but not copied",
     "errSaveFrame": "Could not save the frame",
+    "errKeyLook": "Could not save the keys look",
     "muteHint": "Mute (M)",
     "unmuteHint": "Unmute (M)",
     "expand": "Fill the window",
@@ -508,6 +510,11 @@
     "copied": "Copied",
     "retry": "Try again"
   },
+  "keyLook": {
+    "size": "Size",
+    "colour": "Colour",
+    "appAccent": "App colour"
+  },
   "accents": {
     "blue": "Blue",
     "purple": "Purple",
@@ -593,6 +600,8 @@
     "customPath": "Custom path",
     "alsoAddToLibrary": "Also add to the Vice library",
     "exportKeys": "Show the keys pressed",
+    "keysLook": "Keys look",
+    "keysLookNote": "Applies to every clip with keys in this edit. The viewer shows the same look.",
     "discordOptimize": "Optimize for Discord (under {mb} MB)",
     "encoding": "Encoding H.264. You can leave this open or carry on elsewhere in Vice.",
     "videoTrack": "Video track",

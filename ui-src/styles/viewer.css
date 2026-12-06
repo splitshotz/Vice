@@ -1173,7 +1173,7 @@ kbd {
   left: 16px;
   bottom: 16px;
   z-index: 2;
-  width: min(260px, 32%);
+  width: calc(min(260px, 32%) * var(--key-scale, 1));
   padding: 10px;
   display: flex;
   flex-direction: column;
@@ -1184,7 +1184,7 @@ kbd {
 }
 
 .viewer-stage[data-expanded] .key-overlay {
-  width: min(320px, 26%);
+  width: calc(min(320px, 26%) * var(--key-scale, 1));
 }
 
 .key-overlay-row {
@@ -1196,13 +1196,13 @@ kbd {
 .key-cap {
   aspect-ratio: auto;
   min-height: 0;
-  height: 30px;
+  height: calc(30px * var(--key-scale, 1));
   display: grid;
   place-items: center;
   border-radius: 12px;
   background: var(--vice-secondary-container);
   color: var(--vice-on-secondary-container);
-  font-size: 11px;
+  font-size: calc(11px * var(--key-scale, 1));
   font-weight: 700;
   transition:
     background-color 90ms var(--vice-ease-spring),
@@ -1216,4 +1216,110 @@ kbd {
   color: var(--color-on-accent);
   border-radius: 7px;
   transform: scale(0.94);
+}
+
+/* Size and colour for a clip's keys, in the viewer's popover and the export
+   form. The preview is the overlay itself, so it shows the look exactly. */
+.key-look-anchor {
+  position: relative;
+}
+
+.key-look-pop {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 5;
+  width: min(340px, 80vw);
+  padding: var(--spacing-4);
+  border-radius: 28px;
+  background: var(--vice-surface-high);
+}
+
+.key-look {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+}
+
+/* The preview is the overlay at the viewer's own width. Its scale to fit the
+   popover is set inline by KeyLookControls. */
+.key-look-preview {
+  position: relative;
+  height: 180px;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--vice-surface-lowest);
+}
+
+.key-look-stage {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  width: 260px;
+  transform-origin: left bottom;
+}
+
+.key-look-stage .key-overlay {
+  position: static;
+  width: calc(260px * var(--key-scale, 1));
+}
+
+.key-look-size {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-2);
+  font-size: 13px;
+}
+
+.key-look-size input[type="range"] {
+  accent-color: var(--color-accent);
+}
+
+.key-look-colour {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-2);
+}
+
+.key-look-swatch {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.key-look-swatch[data-active] {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: 2px;
+}
+
+.key-look-app {
+  width: auto;
+  height: 28px;
+  padding: 0 var(--spacing-3);
+  border-radius: 14px;
+  background: var(--vice-secondary-container);
+  color: var(--vice-on-secondary-container);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.key-look-app[data-active] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  outline: none;
+}
+
+.ed-export-look {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+}
+
+.ed-export-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-secondary);
 }
