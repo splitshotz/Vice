@@ -201,9 +201,10 @@ install_pkgs_pacman() {
     # nvidia-smi answering already proves a driver userspace is installed, so
     # there was nothing to add. Asking for nvidia-utils by name only managed to
     # collide with legacy branches like nvidia-580xx-utils and abort the whole
-    # install (#147).
+    # install (#147). grep reads the whole list: with -q it stops at the match,
+    # pacman dies of SIGPIPE, and pipefail turns the match into a miss (#325).
     if $HAS_NVIDIA; then
-        if pacman -Qq 2>/dev/null | grep -qE '^nvidia(-[0-9]+xx)?-utils$'; then
+        if pacman -Qq 2>/dev/null | grep -E '^nvidia(-[0-9]+xx)?-utils$' >/dev/null; then
             info "NVIDIA driver userspace already installed, leaving it alone"
         else
             pkgs+=(nvidia-utils)
@@ -318,7 +319,8 @@ _dnf_ffmpeg_pkg() {
 # not need it, so this is a warning and not a failure.
 _warn_if_no_libx264() {
     command -v ffmpeg &>/dev/null || return 0
-    ffmpeg -hide_banner -encoders 2>/dev/null | grep -q ' libx264 ' && return 0
+    # Not grep -q, for the same SIGPIPE reason as the NVIDIA check (#325).
+    ffmpeg -hide_banner -encoders 2>/dev/null | grep ' libx264 ' >/dev/null && return 0
     warn "This ffmpeg has no libx264 encoder."
     warn "Recording, trimming and thumbnails work. Editor exports, watermarks"
     warn "and share previews need it. Install RPM Fusion's ffmpeg to enable them."
