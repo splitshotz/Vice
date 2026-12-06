@@ -369,12 +369,15 @@ class InstallGsrEndpointTests(unittest.IsolatedAsyncioTestCase):
 
 
 # Refuses Wayland the way the real overlay does when the compositor hides
-# layer-shell from the sandbox, and records the environment it ran under.
+# layer-shell from the sandbox, and records the environment it ran under. The
+# pause before exiting stands in for a slow machine, where the host saw the
+# error before the process ended (#320).
 _NO_LAYER_SHELL_OVERLAY = textwrap.dedent("""\
     import json, os, sys, time
     log = sys.argv[1]
     if os.environ.get("WAYLAND_DISPLAY"):
         print(json.dumps({"t": "error", "reason": "no-layer-shell"}), flush=True)
+        time.sleep(0.3)
         sys.exit(3)
     with open(log, "w") as fh:
         json.dump({"gdk": os.environ.get("GDK_BACKEND")}, fh)
