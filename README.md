@@ -101,7 +101,12 @@ Or download `Vice.flatpak` from the [latest release](https://github.com/splitsho
 
 The first time Vice opens, it asks to install gpu-screen-recorder, which is what records your screen. One click installs it from Flathub. The first recording then asks for your password once, so gpu-screen-recorder can set up its screen capture helper. On a Steam Deck, open Vice in Desktop Mode the first time so that prompt can appear.
 
-Hotkeys read the keyboard directly, so your user has to be in the `input` group: run `sudo usermod -aG input $USER` and reboot. On a Steam Deck, set a password with `passwd` in Desktop Mode first.
+Hotkeys read the keyboard directly, so your user has to be in the `input` group: run `sudo usermod -aG input $USER` and reboot. On a Steam Deck, set a password with `passwd` in Desktop Mode first. On Bazzite, use Bazzite Portal instead: Tweak System, Add input to your user groups. On other Fedora Atomic desktops `usermod` does nothing until the group is copied out of `/usr/lib/group`:
+
+```bash
+grep '^input:' /usr/lib/group | sudo tee -a /etc/group
+sudo usermod -aG input $USER
+```
 
 The Flatpak also works on any other distro with Flatpak installed.
 
@@ -328,9 +333,9 @@ It prints a few lines to add to `~/.config/matugen/config.toml`. Run matugen as 
 
 **App launcher icon does nothing.** Check `~/.local/share/vice/vice-app.log`. Most common cause: `gpu-screen-recorder` is missing from PATH. If the log mentions `autoaudiosink not found`, install your distro's GStreamer base/good plugin packages.
 
-**Hotkey not firing.** Add yourself to the `input` group:
+**Hotkey not firing.** Add yourself to the `input` group, then restart your computer (logging out is not always enough). Bazzite and Fedora Atomic need an extra step, see [Steam Deck, Bazzite, Fedora Atomic](#steam-deck-bazzite-fedora-atomic-flatpak-beta).
 ```bash
-sudo usermod -aG input $USER && newgrp input
+sudo usermod -aG input $USER
 ```
 
 **Hotkey stopped after unplugging the keyboard.** Fixed in v1.2.0; Vice reattaches within a few seconds of replugging. Update if you're on an older version.

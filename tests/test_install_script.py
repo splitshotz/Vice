@@ -1,4 +1,5 @@
 import importlib
+import os
 import re
 import unittest
 from pathlib import Path
@@ -309,6 +310,62 @@ class PackagingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PipefailMatchTests(unittest.TestCase):
+    """Checks that pipe a long listing into grep, run under the script's own
+    ``set -euo pipefail``. grep -q stopped at the first match, the writer died
+    of SIGPIPE, and pipefail turned the match into a miss (#325)."""
+
+    FUNCTIONS = ("pacman_repo_has_package", "ensure_pacman_packages_resolvable",
+                 "install_pkgs_pacman", "_warn_if_no_libx264")
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        script = INSTALL_SH.read_text()
+        cls.strict = re.search(r"^set -[a-z]+ pipefail$", script, re.M).group(0)
+        cls.functions = "\n".join(
+            re.search(rf"^{name}\(\) \{{\n.*?^\}}$", script, re.S | re.M).group(0)
+            for name in cls.FUNCTIONS)
+
+    def _run(self, call: str, fakes: dict[str, str]) -> str:
+        import shutil
+        import subprocess
+        import tempfile
+        bash = shutil.which("bash")
+        if bash is None:
+            self.skipTest("bash is not installed")
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, body in fakes.items():
+                path = Path(tmp) / name
+                path.write_text(f"#!{bash}\n{body}\n")
+                path.chmod(0o755)
+            harness = (f"{self.strict}\n"
+                       "info() { echo \"INFO $*\"; }\nwarn() { echo \"WARN $*\"; }\n"
+                       "error() { echo \"ERROR $*\"; }\n"
+                       f"{self.functions}\n{call}\n")
+            result = subprocess.run([bash, "-c", harness], capture_output=True, text=True,
+                                    env={"PATH": f"{tmp}:{os.environ.get('PATH', '')}"},
+                                    timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
+
+    def test_an_installed_legacy_nvidia_branch_is_found_in_a_long_package_list(self) -> None:
+        # exec, so the listing is the process and dies of SIGPIPE like pacman.
+        listing = "echo nvidia-580xx-utils; exec seq -f 'python-package-%g' 5000"
+        out = self._run("HAS_NVIDIA=true SESSION=wayland install_pkgs_pacman", {
+            "pacman": f'if [ "$1" = -Qq ]; then {listing}; fi',
+            "sudo": 'echo "SUDO $*"',
+        })
+        self.assertIn("NVIDIA driver userspace already installed", out)
+        self.assertNotIn("nvidia-utils", out.split("SUDO", 1)[1])
+
+    def test_libx264_is_found_in_a_long_encoder_list(self) -> None:
+        out = self._run("_warn_if_no_libx264", {
+            "ffmpeg": "seq -f ' V....D aaa%g' 3000; echo ' V....D libx264  H.264'; "
+                      "seq -f ' V....D zzz%g' 3000",
+        })
+        self.assertNotIn("WARN", out)
 
 
 class GsrUpgradeTests(unittest.TestCase):
