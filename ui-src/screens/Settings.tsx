@@ -1646,6 +1646,7 @@ function desktopSourceNote(
   draft: Draft,
   info: {sources: AudioSource[]; warning?: string | null},
 ): RowNote {
+  if (draft.audioTracks.length > 0) return {text: t('settings.desktopSourceUnused'), tone: 'warning'};
   const source = info.sources.find(s => s.id === draft.desktopSource);
   if (source && sourceKind(source) === 'input') {
     return {

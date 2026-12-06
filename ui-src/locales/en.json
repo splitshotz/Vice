@@ -838,6 +838,7 @@
     "desktopSourceIsMic": "This is a microphone input, so clips would have no desktop audio. Pick one under Desktop audio instead.",
     "desktopSourceMissing": "That source is not listed right now. It is still saved and will be passed to the recorder.",
     "desktopSourceHelp": "Choose what the recorder captures as desktop audio.",
+    "desktopSourceUnused": "Not used while separate audio tracks are set. Add this source as a track below.",
     "sourceLoadFailed": "Could not load audio sources.",
     "defaultOutput": "Default output",
     "defaultInput": "Default input",
