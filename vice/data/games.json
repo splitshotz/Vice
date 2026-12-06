@@ -1,5 +1,5 @@
 [
-  {"name": "Roblox", "matches": ["RobloxPlayerBeta.exe", "robloxplayerbeta", "roblox"]},
+  {"name": "Roblox", "matches": ["RobloxPlayerBeta.exe", "robloxplayerbeta", "roblox", "org.vinegarhq.Sober"]},
   {"name": "Minecraft", "matches": ["minecraft", "minecraft-launcher", "PrismLauncher", "tlauncher"]},
   {"name": "Counter-Strike 2", "matches": ["cs2", "cs2.exe", "counter-strike 2"]},
   {"name": "Dota 2", "matches": ["dota2", "dota.exe", "Dota 2"]},
