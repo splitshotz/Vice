@@ -347,6 +347,17 @@ def _gsr_supports_flag(flag: str) -> bool:
     return flag in _gsr_help_text()
 
 
+# Hidden directory in the clip folder where GSR writes the recording that
+# follows a replay, until it is joined onto it.
+CONTINUE_DIR_NAME = ".vice-continue"
+
+
+def _gsr_supports_continue() -> bool:
+    """GSR 5.0 and later records a regular video next to the replay buffer
+    (-ro, toggled with SIGRTMIN)."""
+    return _gsr_supports_flag("[-ro ")
+
+
 @lru_cache(maxsize=None)
 def _gsr_supported_codecs() -> frozenset[str]:
     """The video codecs this GPU actually offers, per gpu-screen-recorder.
@@ -1760,6 +1771,22 @@ class Recorder(ABC):
     def _clip_name_template(self) -> str:
         return (getattr(self.cfg.output, "clip_name_template", "") or "").strip()
 
+    @property
+    def supports_continue(self) -> bool:
+        """Whether this backend can save the replay and keep recording on in
+        one file ("replay then record"). Only gpu-screen-recorder can."""
+        return False
+
+    @property
+    def continue_active(self) -> bool:
+        return False
+
+    async def start_continue(self, duration: Optional[int] = None) -> Optional[Path]:
+        return None
+
+    async def stop_continue(self) -> Optional[Path]:
+        return None
+
     def _emit(self, path: Path) -> None:
         for cb in self._clip_callbacks:
             try:
@@ -2673,6 +2700,14 @@ class GSRRecorder(Recorder):
         # pick one. Still GPU encoding, so it is worth telling the user apart
         # from the CPU fallback (#156).
         self.codec_fallback = False
+        # "Replay then record": GSR records a regular video next to the
+        # replay buffer, into this directory, while asked to (SIGRTMIN).
+        self._continue_dir = self._out_dir / CONTINUE_DIR_NAME
+        self._continue_replay: Optional[Path] = None
+        self._continue_baseline: set[str] = set()
+        # Seconds the replay runs past the start of the recording, cut off
+        # its end before the two are joined.
+        self._continue_overlap = 0.0
 
     @property
     def name(self) -> str:
@@ -2721,6 +2756,18 @@ class GSRRecorder(Recorder):
             cmd += ["-encoder", "cpu"]
 
         cmd += extra
+
+        # Where a "replay then record" recording goes. Inert until SIGRTMIN
+        # asks for one, so it changes nothing for anyone who never does.
+        if not _gsr_has_any_flag(extra, "-ro") and _gsr_supports_continue():
+            self._continue_dir.mkdir(parents=True, exist_ok=True)
+            cmd += ["-ro", str(self._continue_dir)]
+            # The recording starts at the next keyframe, up to one key interval
+            # after it was asked for. GSR notes when (Video_*.mp4.ts), which is
+            # what lets the replay be flushed after it and cut to meet it.
+            if not _gsr_has_any_flag(extra, "-write-first-frame-ts") \
+                    and _gsr_supports_flag("-write-first-frame-ts"):
+                cmd += ["-write-first-frame-ts", "yes"]
 
         # Output directory (gsr writes files here on SIGUSR1)
         self._out_dir.mkdir(parents=True, exist_ok=True)
@@ -2857,6 +2904,17 @@ class GSRRecorder(Recorder):
             self._watch_task = None
 
     async def save_clip(self, duration: Optional[int] = None) -> Optional[Path]:
+        saved = await self._save_replay(duration)
+        if saved is not None:
+            log.info("Clip saved: %s", saved)
+            self._emit(saved)
+        return saved
+
+    async def _save_replay(self, duration: Optional[int] = None, *,
+                           finish: bool = True) -> Optional[Path]:
+        """Flush the replay buffer to a named, trimmed clip without announcing
+        it. *finish* False leaves the watermark off, for a clip that more
+        video will be joined onto."""
         self.last_clip_error = ""
         if not self._proc or self._proc.returncode is not None:
             self.last_clip_error = "The recorder is not running. Check Settings for an encoder error."
@@ -2934,10 +2992,8 @@ class GSRRecorder(Recorder):
                 trimmed = await _trim_to_last_n_seconds(newest, clip_duration)
                 await _apply_volume_mix(trimmed, self.cfg.recording)
                 await _apply_track_volumes(trimmed, self.cfg.recording)
-                if self.cfg.recording.apply_watermark:
+                if finish and self.cfg.recording.apply_watermark:
                     await _apply_watermark(trimmed)
-                log.info("Clip saved: %s", trimmed)
-                self._emit(trimmed)
                 return trimmed
 
         self.last_clip_error = (
@@ -2946,6 +3002,209 @@ class GSRRecorder(Recorder):
         )
         log.error("Timed out waiting for GSR to write clip")
         return None
+
+
+    # ── replay then record ──────────────────────────────────────────────────
+
+    @property
+    def supports_continue(self) -> bool:
+        return _gsr_supports_continue()
+
+    @property
+    def continue_active(self) -> bool:
+        return self._continue_replay is not None
+
+    async def _signal_continue(self) -> bool:
+        target = await _recorder_pid(self._proc) if self._proc else None
+        if target is None or self._proc is None or self._proc.returncode is not None:
+            return False
+        try:
+            await asyncio.to_thread(_kill_recorder, self._proc, target, signal.SIGRTMIN)
+        except ProcessLookupError:
+            return False
+        return True
+
+    async def start_continue(self, duration: Optional[int] = None) -> Optional[Path]:
+        """Save the last *duration* seconds and keep recording after them.
+
+        GSR starts its regular recording first and the replay is flushed right
+        after, so the two parts overlap by a few milliseconds rather than
+        leaving a gap. The parts are joined by stop_continue()."""
+        self.last_clip_error = ""
+        if self.continue_active:
+            self.last_clip_error = "Already recording on from a replay."
+            return None
+        if not self.supports_continue:
+            self.last_clip_error = "This gpu-screen-recorder cannot record next to the replay buffer."
+            return None
+        self._continue_dir.mkdir(parents=True, exist_ok=True)
+        self._continue_baseline = _media_file_names(self._continue_dir)
+        self._continue_overlap = 0.0
+        stamps_before = {p.name for p in self._continue_dir.glob("*.ts")}
+        if not await self._signal_continue():
+            self.last_clip_error = "The recorder is not running."
+            return None
+        # Flush the replay only once the recording has its first frame, so the
+        # two overlap and nothing between them is lost; the overlap is cut off
+        # the replay's end when they are joined. Without the timestamp (an
+        # older GSR) they meet with a gap of up to one key interval.
+        started = await self._wait_for_first_frame(stamps_before)
+        log.info("Replay then record: recording on, saving the replay")
+        replay = await self._save_replay(duration, finish=False)
+        if replay is not None and started is not None:
+            self._continue_overlap = max(0.0, self.last_save_signal_at - started)
+            log.info("Replay then record: %.3f s of the replay overlaps the recording",
+                     self._continue_overlap)
+        if replay is None:
+            # Without the replay there is nothing to continue; end the
+            # recording again and throw it away rather than leave GSR on it.
+            error = self.last_clip_error
+            await self._signal_continue()
+            part = await self._wait_for_continue_part()
+            if part is not None:
+                part.unlink(missing_ok=True)
+            self.last_clip_error = error
+            return None
+        self._continue_replay = replay
+        return replay
+
+    async def _wait_for_first_frame(self, before: set[str], timeout: float = 5.0) -> Optional[float]:
+        """time.monotonic() of the recording's first frame, from the
+        timestamp file GSR writes beside it, or None."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            for stamp in self._continue_dir.glob("*.ts"):
+                if stamp.name in before:
+                    continue
+                try:
+                    lines = stamp.read_text().split()
+                    # "monotonic_microsec realtime_microsec" then the values;
+                    # Python's monotonic clock is CLOCK_MONOTONIC as well.
+                    return int(lines[2]) / 1_000_000
+                except (OSError, ValueError, IndexError):
+                    pass  # still being written
+            await asyncio.sleep(0.02)
+        log.info("Replay then record: no first-frame time from GSR, the parts may meet with a gap")
+        return None
+
+    async def _wait_for_continue_part(self) -> Optional[Path]:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            await asyncio.sleep(0.25)
+            new = _media_file_names(self._continue_dir) - self._continue_baseline
+            if new:
+                part = max((self._continue_dir / n for n in new),
+                           key=lambda p: p.stat().st_mtime if p.exists() else 0.0)
+                if await _wait_for_finalized_clip(part):
+                    return part
+                return None
+        return None
+
+    async def stop_continue(self) -> Optional[Path]:
+        """End the recording and join it onto the replay it started from."""
+        replay = self._continue_replay
+        if replay is None:
+            return None
+        self._continue_replay = None
+        stopping = await self._signal_continue()
+        # The clip now ends here, not where the replay was flushed: the daemon
+        # cuts the keys kept with it to end at this moment.
+        self.last_save_signal_at = time.monotonic()
+        if not stopping:
+            log.error("Replay then record: the recorder went away; keeping the replay alone")
+            self._emit(replay)
+            return replay
+        part = await self._wait_for_continue_part()
+        if part is None:
+            self.last_clip_error = "The recording after the replay was not written."
+            log.error("Replay then record: no recording appeared in %s", self._continue_dir)
+            self._emit(replay)
+            return replay
+        # The replay went through the save-time audio pass; the recording has
+        # to match it stream for stream before the two can be joined.
+        await _apply_volume_mix(part, self.cfg.recording)
+        await _apply_track_volumes(part, self.cfg.recording)
+        for stamp in self._continue_dir.glob("*.ts"):
+            stamp.unlink(missing_ok=True)
+        if self._continue_overlap > 0.02:
+            await _cut_end(replay, self._continue_overlap)
+        if await _concat_clips([replay, part], replay):
+            part.unlink(missing_ok=True)
+        else:
+            # Keep both rather than lose the recording: the part moves next to
+            # the replay under its own clip name.
+            kept = _next_clip_path(self._out_dir, ext=part.suffix.lstrip(".") or "mp4",
+                                   tag=None, template=self._clip_name_template())
+            part.rename(kept)
+            log.error("Replay then record: could not join the parts, kept %s separately", kept)
+            self._emit(kept)
+        if self.cfg.recording.apply_watermark:
+            await _apply_watermark(replay)
+        log.info("Clip saved: %s", replay)
+        self._emit(replay)
+        return replay
+
+
+async def _cut_end(path: Path, seconds: float) -> bool:
+    """Drop the last *seconds* of a clip in place, without re-encoding.
+    False leaves it as it was."""
+    total = await _get_duration(path)
+    if total <= seconds + 1.0:
+        return False
+    tmp = path.with_suffix(f".cut{path.suffix}")
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-i", str(path),
+           "-t", f"{total - seconds:.3f}", *KEEP_ALL_STREAMS, "-c", "copy",
+           "-movflags", "+faststart", str(tmp)]
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        _, err = await proc.communicate()
+    except OSError as exc:
+        log.warning("Could not cut the replay's overlap: %s", exc)
+        return False
+    if proc.returncode != 0 or await _get_duration(tmp) <= 0:
+        log.warning("Could not cut the replay's overlap: %s",
+                    (err or b"").decode(errors="replace").strip())
+        tmp.unlink(missing_ok=True)
+        return False
+    tmp.replace(path)
+    return True
+
+
+async def _concat_clips(parts: list[Path], out: Path) -> bool:
+    """Join same-format clips end to end without re-encoding, into *out*
+    (which may be one of the parts). False leaves every part untouched."""
+    # ffmpeg's concat demuxer skips a part it cannot open and still exits 0,
+    # so every part is measured first and the result checked against them.
+    lengths = [await _get_duration(p) if p.exists() else 0.0 for p in parts]
+    if not all(length > 0 for length in lengths):
+        log.error("Joining clips: a part is missing or unreadable: %s", parts)
+        return False
+    listing = out.with_suffix(".concat.txt")
+    tmp = out.with_suffix(f".join{out.suffix}")
+    listing.write_text("".join(
+        "file '" + str(p).replace("'", "'\\''") + "'\n" for p in parts))
+    cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+           "-f", "concat", "-safe", "0", "-i", str(listing),
+           "-map", "0", "-c", "copy", "-movflags", "+faststart", str(tmp)]
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        _, err = await proc.communicate()
+        joined = await _get_duration(tmp) if tmp.exists() else 0.0
+        if proc.returncode != 0 or joined < sum(lengths) - 1.0:
+            log.error("Joining clips failed (%.1f s of %.1f s): %s", joined, sum(lengths),
+                      (err or b"").decode(errors="replace").strip())
+            tmp.unlink(missing_ok=True)
+            return False
+        tmp.replace(out)
+        return True
+    except OSError as exc:
+        log.error("Joining clips failed: %s", exc)
+        tmp.unlink(missing_ok=True)
+        return False
+    finally:
+        listing.unlink(missing_ok=True)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
