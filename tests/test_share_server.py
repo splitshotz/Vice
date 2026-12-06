@@ -887,15 +887,19 @@ class DiscordCopyTests(unittest.IsolatedAsyncioTestCase):
     def _kbps(cmd: list) -> int:
         return int(cmd[cmd.index("-b:v") + 1].rstrip("k"))
 
-    async def test_an_mp4_under_the_cap_is_dragged_as_is(self) -> None:
+    async def test_a_small_mp4_gets_a_separate_discord_file(self) -> None:
         import vice.share as share_mod
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             src = root / "Vice_Clip_1.mp4"
             src.write_bytes(b"small")
             out = await share_mod._make_discord_copy(src, 10, vcodec="h264")
-            self.assertEqual(out, src)
-            self.assertFalse((root / share_mod.DISCORD_SUBDIR).exists())
+            self.assertIsNotNone(out)
+            assert out is not None
+            self.assertEqual(out.parent, root / share_mod.DISCORD_SUBDIR)
+            self.assertNotEqual(out, src)
+            self.assertEqual(out.read_bytes(), b"small")
+            self.assertEqual(src.read_bytes(), b"small")
 
     async def test_a_small_clip_in_another_codec_is_converted(self) -> None:
         """#289: a 10 MB AV1 clip went to Discord as AV1, which many phones
@@ -1085,6 +1089,191 @@ class DiscordCopyTests(unittest.IsolatedAsyncioTestCase):
             share_mod._purge_clip_discord(clip)
             self.assertEqual([p.name for p in copies.glob("*.mp4")],
                              ["Vice_Clip_8_123_456.mp4"])
+
+
+@unittest.skipUnless(ShareServer is not None, "aiohttp is not installed")
+class BackgroundDiscordCopyTests(unittest.IsolatedAsyncioTestCase):
+    """A finished clip starts its Discord file before anybody asks for it."""
+
+    async def _server(self, root: Path, *, prepare: bool = True) -> "ShareServer":
+        from vice import config
+
+        with mock.patch.object(config, "CONFIG_DIR", root), mock.patch.object(
+            config, "CONFIG_PATH", root / "config.toml"
+        ):
+            cfg = Config()
+            cfg.sharing.prepare_discord_copy = prepare
+            config.save(cfg)
+            return ShareServer(cfg)
+
+    def test_auto_preparation_defaults_off(self) -> None:
+        self.assertFalse(Config().sharing.prepare_discord_copy)
+
+    async def test_auto_preparation_is_off_unless_enabled(self) -> None:
+        import vice.share as share_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "Vice_Clip_0.mp4"
+            src.write_bytes(b"original")
+            server = await self._server(root, prepare=False)
+
+            async def fake_copy(*args, **kwargs):
+                return share_mod._discord_path(src)
+
+            with mock.patch.object(server, "broadcast", new_callable=mock.AsyncMock), \
+                 mock.patch.object(server, "_broadcast_clip", new_callable=mock.AsyncMock), \
+                 mock.patch.object(share_mod, "_make_discord_copy", side_effect=fake_copy) as encode:
+                server.add_clip(src)
+                slug = src.stem
+                self.assertNotIn(slug, server._discord_jobs)
+                self.assertNotIn(slug, server._discord_state)
+                encode.assert_not_awaited()
+
+    async def test_a_copy_request_starts_a_job_when_auto_is_off(self) -> None:
+        import vice.share as share_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "Vice_Clip_0.mp4"
+            src.write_bytes(b"original")
+            server = await self._server(root, prepare=False)
+            gate = asyncio.Event()
+
+            async def fake_meta(slug: str, path: Path) -> dict:
+                return {"duration": 10, "audio_streams": 1, "vcodec": "h264"}
+
+            async def fake_copy(path: Path, duration: float, audio_streams: int = 1,
+                                vcodec: str = "", max_mb: int = 20) -> Path:
+                await gate.wait()
+                out = share_mod._discord_path(path, max_mb)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_bytes(b"discord-sized")
+                return out
+
+            with mock.patch.object(server, "broadcast", new_callable=mock.AsyncMock) as broadcast, \
+                 mock.patch.object(server, "_get_meta", side_effect=fake_meta), \
+                 mock.patch.object(share_mod, "_make_discord_copy", side_effect=fake_copy):
+                server.add_clip(src)
+                slug = src.stem
+                waiter = asyncio.create_task(server._prepare_discord_copy(slug, src))
+                await asyncio.sleep(0.01)
+                self.assertIn(slug, server._discord_jobs)
+                self.assertEqual(server._discord_state[slug], "preparing")
+                statuses = [
+                    call.args[0].get("status")
+                    for call in broadcast.await_args_list
+                    if call.args and isinstance(call.args[0], dict)
+                ]
+                self.assertIn("preparing", statuses)
+                gate.set()
+                out = await asyncio.wait_for(waiter, 2)
+                self.assertEqual(out, share_mod._discord_path(src))
+
+    async def test_one_job_is_started_and_a_copy_waits_for_it(self) -> None:
+        import vice.share as share_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "Vice_Clip_1.mp4"
+            src.write_bytes(b"original")
+            server = await self._server(root)
+            gate = asyncio.Event()
+
+            async def fake_meta(slug: str, path: Path) -> dict:
+                return {"duration": 10, "audio_streams": 1, "vcodec": "h264"}
+
+            async def fake_copy(path: Path, duration: float, audio_streams: int = 1,
+                                vcodec: str = "", max_mb: int = 20) -> Path:
+                await gate.wait()
+                out = share_mod._discord_path(path, max_mb)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                out.write_bytes(b"discord-sized")
+                return out
+
+            with mock.patch.object(server, "broadcast", new_callable=mock.AsyncMock) as broadcast, \
+                 mock.patch.object(server, "_broadcast_clip", new_callable=mock.AsyncMock), \
+                 mock.patch.object(server, "_get_meta", side_effect=fake_meta), \
+                 mock.patch.object(share_mod, "_make_discord_copy", side_effect=fake_copy) as encode:
+                server.add_clip(src)
+                slug = src.stem
+                task = server._discord_jobs[slug]
+                self.assertEqual(server._discord_state[slug], "preparing")
+                self.assertEqual(server._clip_json(slug, src, {})["discord_status"], "preparing")
+
+                # A repeat add, such as a trim or a second UI refresh, must not
+                # start another encoder over the same source.
+                server.add_clip(src)
+                self.assertIs(server._discord_jobs[slug], task)
+                gate.set()
+                await asyncio.wait_for(task, 2)
+                await asyncio.sleep(0)
+                self.assertEqual(server._discord_state[slug], "ready")
+                self.assertEqual(broadcast.await_args.args[0]["status"], "ready")
+                self.assertEqual(encode.await_count, 1)
+
+                out = await server._prepare_discord_copy(slug, src)
+                self.assertEqual(out, share_mod._discord_path(src))
+                self.assertEqual(out.read_bytes(), b"discord-sized")
+                self.assertEqual(src.read_bytes(), b"original")
+
+    async def test_a_failed_encode_is_reported_without_touching_the_original(self) -> None:
+        import vice.share as share_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "Vice_Clip_2.mp4"
+            src.write_bytes(b"original")
+            server = await self._server(root)
+
+            async def fake_meta(slug: str, path: Path) -> dict:
+                return {"duration": 10, "audio_streams": 1, "vcodec": "av1"}
+
+            async def fake_copy(*args, **kwargs) -> None:
+                return None
+
+            with mock.patch.object(server, "broadcast", new_callable=mock.AsyncMock), \
+                 mock.patch.object(server, "_broadcast_clip", new_callable=mock.AsyncMock), \
+                 mock.patch.object(server, "_get_meta", side_effect=fake_meta), \
+                 mock.patch.object(share_mod, "_make_discord_copy", side_effect=fake_copy):
+                server.add_clip(src)
+                slug = src.stem
+                await asyncio.wait_for(server._discord_jobs[slug], 2)
+                await asyncio.sleep(0)
+                self.assertEqual(server._discord_state[slug], "failed")
+                self.assertEqual(server._clip_json(slug, src, {})["discord_status"], "failed")
+                self.assertEqual(src.read_bytes(), b"original")
+
+    async def test_a_raised_discord_error_clears_the_preparing_state(self) -> None:
+        import vice.share as share_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "Vice_Clip_3.mp4"
+            src.write_bytes(b"original")
+            server = await self._server(root)
+
+            async def fake_meta(slug: str, path: Path) -> dict:
+                return {"duration": 10, "audio_streams": 1, "vcodec": "av1"}
+
+            async def fake_copy(*args, **kwargs):
+                raise RuntimeError("encoder blew up")
+
+            with mock.patch.object(server, "broadcast", new_callable=mock.AsyncMock) as broadcast, \
+                 mock.patch.object(server, "_broadcast_clip", new_callable=mock.AsyncMock), \
+                 mock.patch.object(server, "_get_meta", side_effect=fake_meta), \
+                 mock.patch.object(share_mod, "_make_discord_copy", side_effect=fake_copy):
+                server.add_clip(src)
+                slug = src.stem
+                task = server._discord_jobs[slug]
+                done, _ = await asyncio.wait({task}, timeout=2)
+                self.assertEqual(done, {task})
+                await asyncio.sleep(0)
+                self.assertEqual(server._discord_state[slug], "failed")
+                self.assertEqual(server._clip_json(slug, src, {})["discord_status"], "failed")
+                payload = broadcast.await_args.args[0]
+                self.assertEqual(payload["type"], "discord_status")
+                self.assertEqual(payload["status"], "failed")
 
 
 @unittest.skipUnless(ShareServer is not None, "aiohttp is not installed")
@@ -1748,8 +1937,9 @@ class TrimEncoderTests(unittest.IsolatedAsyncioTestCase):
                  "-of", "csv=p=0", str(copy)], capture_output=True, text=True,
             ).stdout)
             self.assertAlmostEqual(duration, 2.0, delta=0.1)
+            # .discord is a cache directory, created as soon as a clip lands.
             self.assertEqual(
-                sorted(p.name for p in root.iterdir()),
+                sorted(p.name for p in root.iterdir() if p.is_file()),
                 ["Session-trim-2.mp4", "Session-trim.mp4", "Session.mp4", "clip_games.json"],
             )
 

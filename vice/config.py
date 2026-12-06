@@ -232,6 +232,8 @@ class SharingConfig:
     # Discord-sized copy of the clip file. Right-click opens the share sheet
     # either way. Off unless chosen during setup or in Settings.
     share_discord_file: bool = False
+    # Background encoding competes with the game for CPU; off by default.
+    prepare_discord_copy: bool = False
     # Size cap of a Discord copy in MB: 20 is the free upload limit, 50 Nitro
     # Basic, 500 Nitro (#308).
     discord_max_mb: int = 20
@@ -300,6 +302,12 @@ class UIConfig:
     # on for high-resolution AV1 or HEVC clips that the CPU cannot keep up
     # with. Takes effect the next time the Vice window opens.
     hardware_video_decode: bool = False
+    # Opt in to an XDG autostart entry. Off by default; the recording daemon's
+    # own systemd unit stays independent of the GUI.
+    launch_on_startup: bool = False
+    # Only consulted for launches made through the autostart entry, so opening
+    # Vice by hand still shows its window.
+    start_minimized: bool = False
 
 
 @dataclass

@@ -1042,6 +1042,16 @@ export function Settings() {
           </Row>
 
           <Row
+            label={t('settings.prepareDiscordCopy')}
+            help={t('settings.prepareDiscordCopyHelp')}>
+            <Toggle
+              label={t('settings.prepareDiscordCopy')}
+              checked={draft.prepareDiscordCopy}
+              onChange={prepareDiscordCopy => update({prepareDiscordCopy})}
+            />
+          </Row>
+
+          <Row
             label={t('settings.discordMaxMb')}
             help={t('settings.discordMaxMbHelp')}>
             <Select
@@ -1266,6 +1276,22 @@ export function Settings() {
               label={t('settings.closeToTray')}
               checked={draft.closeToTray}
               onChange={closeToTray => update({closeToTray})}
+            />
+          </Row>
+
+          <Row label={t('settings.launchOnStartup')} help={t('settings.launchOnStartupHelp')}>
+            <Toggle
+              label={t('settings.launchOnStartup')}
+              checked={draft.launchOnStartup}
+              onChange={launchOnStartup => update({launchOnStartup})}
+            />
+          </Row>
+
+          <Row label={t('settings.startMinimized')} help={t('settings.startMinimizedHelp')}>
+            <Toggle
+              label={t('settings.startMinimized')}
+              checked={draft.startMinimized}
+              onChange={startMinimized => update({startMinimized})}
             />
           </Row>
 

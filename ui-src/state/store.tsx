@@ -280,6 +280,12 @@ function reduceWs(state: State, msg: WsMessage): State {
         recentNew: state.recentNew.filter(s => s !== msg.slug),
       };
 
+    case 'discord_status':
+      return {
+        ...state,
+        clips: state.clips.map(c => (c.slug === msg.slug ? {...c, discord_status: msg.status} : c)),
+      };
+
     case 'image_saved': {
       const existing = state.images.some(i => i.slug === msg.image.slug);
       const images = existing

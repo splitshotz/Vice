@@ -21,6 +21,8 @@ export interface Clip {
   vcodec: string | null;
   /** The H.264 preview used when this window cannot play the clip's codec. */
   preview?: 'none' | 'working' | 'ready';
+  /** Background preparation of the separate Discord-sized file. */
+  discord_status?: 'none' | 'preparing' | 'ready' | 'failed';
   audio_tracks?: Array<{index: number; title: string; language: string; channels: number}>;
   /** Set when ffprobe could not read the file. The clip is left on disk. */
   unreadable: boolean;
@@ -188,6 +190,7 @@ export interface Config {
 export type WsMessage =
   | {type: 'clip_saved'; clip: Clip}
   | {type: 'clip_deleted'; slug: string}
+  | {type: 'discord_status'; slug: string; status: NonNullable<Clip['discord_status']>}
   | {type: 'image_saved'; image: Image}
   | {type: 'image_deleted'; slug: string}
   | {type: 'image_error'; error?: string}

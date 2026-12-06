@@ -345,6 +345,29 @@ kbd {
   color: var(--color-on-error);
 }
 
+.clip-badge-discord {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 180px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+}
+
+.clip-discord-spinner {
+  box-sizing: border-box;
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: clip-preview-spin 0.8s linear infinite;
+}
+
 .clip-duration {
   position: absolute;
   right: var(--spacing-2);
@@ -409,7 +432,8 @@ kbd {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .clip-preview-spinner {
+  .clip-preview-spinner,
+  .clip-discord-spinner {
     animation-duration: 2.4s;
   }
 }

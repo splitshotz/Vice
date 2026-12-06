@@ -38,7 +38,7 @@ export interface ViewerProps {
   onSelect: (slug: string) => void;
   onClose: () => void;
   onTrim: (clip: Clip) => void;
-  /** True while the trim modal is open over the viewer or the player bar. */
+  /** True while the trim modal is open over the viewer. */
   trimOpen: boolean;
   onShare: (clip: Clip) => void;
   onShareMenu: (clip: Clip) => void;
@@ -47,6 +47,8 @@ export interface ViewerProps {
   onDelete: (clip: Clip) => void;
   onOpenExternally: (clip: Clip) => void;
   onRename: (clip: Clip, name: string) => void;
+  onCopyFile: (clip: Clip) => void;
+  onCopyDiscord: (clip: Clip) => void;
   notify: (title: string, detail?: string, tone?: 'accent' | 'error') => void;
 }
 
@@ -126,8 +128,11 @@ export function Viewer(props: ViewerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
-  const [position, setPosition] = useState({current: 0, duration: 0});
+  const stackRef = useRef<HTMLDivElement>(null);
+  const durationRef = useRef(0);
+  const [duration, setDuration] = useState(0);
   const [paused, setPaused] = useState(true);
+  const [speed, setSpeed] = useState(1);
   const [preparing, setPreparing] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
   const [picker, setPicker] = useState<{id: string; color: string; at: {x: number; y: number}} | null>(
@@ -144,7 +149,6 @@ export function Viewer(props: ViewerProps) {
   const [volume, setVolume] = useState(storedVolume);
   const [muted, setMuted] = useState(storedMuted);
   const [expanded, setExpanded] = useState(false);
-  const [idle, setIdle] = useState(false);
   const [grabbing, setGrabbing] = useState(false);
   const failed = useVideoFailure(videoRef, mounted);
   const [keysShown, setKeysShown] = useState(storedKeysShown);
@@ -152,6 +156,44 @@ export function Viewer(props: ViewerProps) {
 
   const index = clip ? clips.findIndex(c => c.slug === clip.slug) : -1;
   const open = props.clip !== null;
+
+  // Write the playhead straight to the DOM so timeupdate does not re-render.
+  const paintPosition = useCallback((video: HTMLVideoElement) => {
+    const next = Number.isFinite(video.duration) ? video.duration : 0;
+    const current = video.currentTime || 0;
+    if (next !== durationRef.current) {
+      durationRef.current = next;
+      setDuration(next);
+    }
+    const percent = next > 0 ? (current / next) * 100 : 0;
+    const readout = `${formatDuration(current)} / ${formatDuration(next)}`;
+    const root = stackRef.current;
+    if (!root) return;
+    root.querySelectorAll<HTMLElement>('[data-time-readout]').forEach(el => {
+      el.textContent = readout;
+    });
+    root.querySelectorAll<HTMLElement>('[data-seek-fill]').forEach(el => {
+      el.style.width = `${percent}%`;
+    });
+    root.querySelectorAll<HTMLElement>('[data-seek-knob]').forEach(el => {
+      el.style.left = `${percent}%`;
+    });
+  }, []);
+
+  const seek = useCallback(
+    (seconds: number) => {
+      const video = videoRef.current;
+      if (!video) return;
+      seekTo(video, seconds);
+      paintPosition(video);
+    },
+    [paintPosition],
+  );
+
+  // Fresh opens start at 1x; stepping between clips keeps the chosen rate.
+  useEffect(() => {
+    if (!open) setSpeed(1);
+  }, [open]);
 
   // Attach the source only when it actually changes. Stepping back to the clip
   // already loaded must not reload it, because a fresh load is what counts as
@@ -177,7 +219,8 @@ export function Viewer(props: ViewerProps) {
     video.src = src;
     video.load();
     setPreparing(clipNeedsProxy(clip));
-    setPosition({current: 0, duration: 0});
+    durationRef.current = 0;
+    setDuration(0);
     if (!trimOpen) playQuietly(video);
     void api
       .markViewed(clip.slug)
@@ -209,15 +252,15 @@ export function Viewer(props: ViewerProps) {
     video.load();
   }, [open]);
 
-  // Applied on every render rather than only on change: attaching a new source
-  // resets the element's own volume, so a clip stepped to at 20% would come
-  // back at full blast.
+  // New sources reset volume and rate; reapply on clip change too.
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
     video.volume = volume;
     video.muted = muted;
-  });
+    video.defaultPlaybackRate = speed;
+    video.playbackRate = speed;
+  }, [volume, muted, speed, clip?.slug, open]);
 
   // Expanding is a layout change inside the Vice window, not the Fullscreen
   // API. QtWebEngine ships with fullscreen support off, so requestFullscreen
@@ -227,39 +270,6 @@ export function Viewer(props: ViewerProps) {
   useEffect(() => {
     if (!open) setExpanded(false);
   }, [open]);
-
-  /**
-   * Hide the chrome once the pointer stops moving.
-   *
-   * Only while expanded. At window size the cursor is over the video almost
-   * all the time, so the hover rule that makes the play button findable never
-   * lets go of it and it sits over the middle of the clip permanently. In the
-   * inline viewer the pointer leaves the stage on its own, so nothing there
-   * needs this and nothing there changes.
-   */
-  const IDLE_MS = 3000;
-  useEffect(() => {
-    if (!expanded) {
-      setIdle(false);
-      return;
-    }
-    let timer = 0;
-    const wake = () => {
-      setIdle(false);
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => setIdle(true), IDLE_MS);
-    };
-    wake();
-    // On the window, not the stage: a pointer moving over the bar or the play
-    // button is still the user being present.
-    window.addEventListener('pointermove', wake);
-    window.addEventListener('pointerdown', wake);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener('pointermove', wake);
-      window.removeEventListener('pointerdown', wake);
-    };
-  }, [expanded]);
 
   // The box the stage occupied before the toggle, read while it is at rest.
   // Measuring here rather than in the layout effect is the point: by then the
@@ -364,7 +374,7 @@ export function Viewer(props: ViewerProps) {
       const result = await api.addHighlight(clip.slug, {time, label, color});
       if (!result.highlight) throw new Error(result.error || t('viewer.daemonNoMark'));
       onHighlightsChange(sortHighlights([...highlights, result.highlight]));
-      props.notify(`${label} at ${formatDuration(time, true)}`, undefined, 'accent');
+      props.notify(`${label} at ${formatDuration(time)}`, undefined, 'accent');
     } catch (err) {
       props.notify(t('viewer.errAddHighlight'), (err as Error).message, 'error');
     }
@@ -436,14 +446,11 @@ export function Viewer(props: ViewerProps) {
 
   if (!mounted || !clip) return null;
 
-  const duration = position.duration;
-  const percent = duration > 0 ? (position.current / duration) * 100 : 0;
-
   const seekFromPointer = (clientX: number) => {
     const track = timelineRef.current;
     if (!track || !duration) return;
     const rect = track.getBoundingClientRect();
-    seekTo(videoRef.current, clamp01((clientX - rect.left) / rect.width) * duration);
+    seek(clamp01((clientX - rect.left) / rect.width) * duration);
   };
 
   const beginHighlightDrag = (event: React.PointerEvent, highlight: Highlight) => {
@@ -475,7 +482,7 @@ export function Viewer(props: ViewerProps) {
       try {
         const result = await api.updateHighlight(clip.slug, highlight.id, {time: applied});
         if (result.ok === false) throw new Error(result.error || t('viewer.daemonRejectedMove'));
-        props.notify(`Highlight moved to ${formatDuration(applied, true)}`, undefined, 'accent');
+        props.notify(`Highlight moved to ${formatDuration(applied)}`, undefined, 'accent');
       } catch (err) {
         // Put it back where it was. An optimistic move that silently did not
         // persist is worse than one that visibly snaps back.
@@ -510,7 +517,7 @@ export function Viewer(props: ViewerProps) {
   };
 
   const meta = [
-    clip.duration ? formatDuration(Math.round(clip.duration), true) : '',
+    clip.duration ? formatDuration(clip.duration) : '',
     clip.width ? `${clip.width}x${clip.height}` : '',
     clip.size ? formatBytes(clip.size) : '',
   ]
@@ -522,156 +529,107 @@ export function Viewer(props: ViewerProps) {
       className="scrim viewer-scrim"
       data-closing={closing || undefined}
       onMouseDown={e => e.target === e.currentTarget && onClose()}>
-      <div className="viewer-stack">
+      <div className="viewer-stack" ref={stackRef}>
         <div
           className="modal viewer"
           data-closing={closing || undefined}
+          data-expanded={expanded || undefined}
           role="dialog"
           aria-modal="true"
           aria-label={clipTitle(clip)}>
-          <header className="viewer-head">
-            <div className="viewer-heading">
-              {renamingTitle ? (
-                <InlineRename
-                  className="viewer-rename"
-                  label={t('card.nameLabel')}
-                  initial={clipTitle(clip)}
-                  onCancel={() => setRenamingTitle(false)}
-                  onSubmit={name => {
-                    setRenamingTitle(false);
-                    props.onRename(clip, name);
-                  }}
-                />
-              ) : (
-                <h2
-                  title={t('viewer.doubleClickRename')}
-                  onDoubleClick={() => setRenamingTitle(true)}>
-                  {clipTitle(clip)}
-                </h2>
-              )}
-              <p className="mono">{meta}</p>
-            </div>
-            {clips.length > 1 ? (
-              <span className="viewer-count mono">
-                {index + 1} / {clips.length}
-              </span>
-            ) : null}
-            <button
-              type="button"
-              className="viewer-nav"
-              onClick={() => step(-1)}
-              disabled={index <= 0}
-              aria-label={t('viewer.prevClip')}>
-              <Chevron dir="left" />
-            </button>
-            <button
-              type="button"
-              className="viewer-nav"
-              onClick={() => step(1)}
-              disabled={index < 0 || index >= clips.length - 1}
-              aria-label={t('viewer.nextClip')}>
-              <Chevron dir="right" />
-            </button>
-            <button
-              type="button"
-              className="viewer-nav"
-              onClick={() => void saveFrame()}
-              disabled={grabbing || clip.unreadable}
-              title={t('viewer.saveFrameHint')}
-              aria-label={t('viewer.saveFrame')}>
-              <CameraGlyph />
-            </button>
-            <button
-              type="button"
-              className="viewer-nav"
-              onClick={toggleExpanded}
-              aria-pressed={expanded}
-              title={expanded ? t('viewer.shrinkHint') : t('viewer.expandHint')}
-              aria-label={expanded ? t('viewer.shrink') : t('viewer.expand')}>
-              <IconExpand collapse={expanded} />
-            </button>
-            <button type="button" className="modal-close" onClick={onClose} aria-label={t('common.close')}>
-              <IconClose size={15} />
-            </button>
-          </header>
+          <div className="viewer-top">
+            <header className="viewer-head">
+              <div className="viewer-heading">
+                {renamingTitle ? (
+                  <InlineRename
+                    className="viewer-rename"
+                    label={t('card.nameLabel')}
+                    initial={clipTitle(clip)}
+                    onCancel={() => setRenamingTitle(false)}
+                    onSubmit={name => {
+                      setRenamingTitle(false);
+                      props.onRename(clip, name);
+                    }}
+                  />
+                ) : (
+                  <h2
+                    title={t('viewer.doubleClickRename')}
+                    onDoubleClick={() => setRenamingTitle(true)}>
+                    {clipTitle(clip)}
+                  </h2>
+                )}
+                <p className="mono">{meta}</p>
+              </div>
+              {clips.length > 1 ? (
+                <span className="viewer-count mono">
+                  {index + 1} / {clips.length}
+                </span>
+              ) : null}
+              <div className="viewer-head-actions">
+                <button
+                  type="button"
+                  className="viewer-nav"
+                  onClick={() => step(-1)}
+                  disabled={index <= 0}
+                  aria-label={t('viewer.prevClip')}>
+                  <Chevron dir="left" />
+                </button>
+                <button
+                  type="button"
+                  className="viewer-nav"
+                  onClick={() => step(1)}
+                  disabled={index < 0 || index >= clips.length - 1}
+                  aria-label={t('viewer.nextClip')}>
+                  <Chevron dir="right" />
+                </button>
+                <button
+                  type="button"
+                  className="viewer-nav"
+                  onClick={() => void saveFrame()}
+                  disabled={grabbing || clip.unreadable}
+                  title={t('viewer.saveFrameHint')}
+                  aria-label={t('viewer.saveFrame')}>
+                  <CameraGlyph />
+                </button>
+                <button
+                  type="button"
+                  className="viewer-nav"
+                  onClick={toggleExpanded}
+                  aria-pressed={expanded}
+                  title={expanded ? t('viewer.shrinkHint') : t('viewer.expandHint')}
+                  aria-label={expanded ? t('viewer.shrink') : t('viewer.expand')}>
+                  <IconExpand collapse={expanded} />
+                </button>
+                <button type="button" className="modal-close" onClick={onClose} aria-label={t('common.close')}>
+                  <IconClose size={15} />
+                </button>
+              </div>
+            </header>
+          </div>
 
           <div
             className="viewer-stage"
             ref={stageRef}
             data-expanded={expanded || undefined}
-            data-idle={(expanded && idle) || undefined}
             onClick={toggle}
             onDoubleClick={toggleExpanded}>
             <video
               ref={videoRef}
               className="viewer-video"
               playsInline
-              onTimeUpdate={e =>
-                setPosition({
-                  current: e.currentTarget.currentTime,
-                  duration: Number.isFinite(e.currentTarget.duration)
-                    ? e.currentTarget.duration
-                    : 0,
-                })
-              }
-              onLoadedMetadata={e =>
-                setPosition({
-                  current: e.currentTarget.currentTime,
-                  duration: Number.isFinite(e.currentTarget.duration)
-                    ? e.currentTarget.duration
-                    : 0,
-                })
-              }
+              preload="metadata"
+              onTimeUpdate={e => paintPosition(e.currentTarget)}
+              onLoadedMetadata={e => paintPosition(e.currentTarget)}
               onPlay={() => setPaused(false)}
               onPause={() => setPaused(true)}
               onCanPlay={() => setPreparing(false)}
               onLoadedData={() => setPreparing(false)}
               onError={() => setPreparing(false)}
             />
-            <button
-              type="button"
-              className="viewer-play"
-              data-paused={paused || undefined}
-              aria-label={paused ? t('viewer.play') : t('viewer.pause')}>
-              {paused ? <PlayGlyph /> : <PauseGlyph />}
-            </button>
-            <span className="viewer-timebadge mono">
-              {formatDuration(position.current, true)} / {formatDuration(duration, true)}
-            </span>
-
             {preparing ? (
               <div className="video-overlay" onClick={e => e.stopPropagation()}>
                 <span className="video-spinner" aria-hidden="true" />
                 <p>{t('viewer.preparingPreview')}</p>
-              </div>
-            ) : null}
-
-            {/* The modal's own timeline and the player bar are both scrolled
-                away while expanded, so the stage carries its own transport. */}
-            {expanded ? (
-              <div
-                className="viewer-expanded-bar"
-                onClick={e => e.stopPropagation()}
-                onDoubleClick={e => e.stopPropagation()}>
-                <span className="mono player-tc">{formatDuration(position.current, true)}</span>
-                <Scrubber
-                  percent={percent}
-                  onSeek={ratio => seekTo(videoRef.current, ratio * duration)}
-                />
-                <span className="mono player-tc">{formatDuration(duration, true)}</span>
-                <VolumeControl
-                  volume={volume}
-                  muted={muted}
-                  onChange={applyVolume}
-                  onToggleMute={toggleMuted}
-                />
-                <button
-                  type="button"
-                  className="player-btn"
-                  onClick={toggleExpanded}
-                  aria-label={t('viewer.shrink')}>
-                  <IconExpand collapse />
-                </button>
               </div>
             ) : null}
 
@@ -701,12 +659,27 @@ export function Viewer(props: ViewerProps) {
           </div>
 
           <div className="viewer-bottom">
+            <div className="viewer-controls">
+              <button
+                type="button"
+                className="player-main viewer-play-bottom"
+                onClick={toggle}
+                aria-label={paused ? t('viewer.play') : t('viewer.pause')}>
+                {paused ? <PlayGlyph /> : <PauseGlyph />}
+              </button>
+              <span className="mono player-tc" data-time-readout>
+                {formatDuration(0)} / {formatDuration(duration)}
+              </span>
+              <SpeedControl speed={speed} onChange={setSpeed} />
+              <VolumeControl volume={volume} muted={muted} onChange={applyVolume} onToggleMute={toggleMuted} />
+            </div>
+
             <div
               className="viewer-timeline"
               ref={timelineRef}
               onClick={e => seekFromPointer(e.clientX)}>
-              <div className="viewer-progress" style={{width: `${percent}%`}} />
-              <div className="viewer-playhead" style={{left: `${percent}%`}} />
+              <div className="viewer-progress" data-seek-fill />
+              <div className="viewer-playhead" data-seek-knob />
               {highlights.map(h => (
                 <button
                   key={h.id}
@@ -717,12 +690,12 @@ export function Viewer(props: ViewerProps) {
                     left: `${duration ? (h.time / duration) * 100 : 0}%`,
                     background: h.color || DEFAULT_HIGHLIGHT_COLOR,
                   }}
-                  title={`${h.label}, ${formatDuration(h.time, true)}, drag to move`}
-                  aria-label={t('viewer.highlightAt', {label: h.label, time: formatDuration(h.time, true)})}
+                  title={`${h.label}, ${formatDuration(h.time)}, drag to move`}
+                  aria-label={t('viewer.highlightAt', {label: h.label, time: formatDuration(h.time)})}
                   onPointerDown={e => beginHighlightDrag(e, h)}
                   onClick={e => {
                     e.stopPropagation();
-                    if (!dragging) seekTo(videoRef.current, h.time);
+                    if (!dragging) seek(h.time);
                   }}
                 />
               ))}
@@ -742,7 +715,7 @@ export function Viewer(props: ViewerProps) {
                 </p>
               ) : (
                 highlights.map(h => (
-                  <div className="hl-item" key={h.id} onClick={() => seekTo(videoRef.current, h.time)}>
+                  <div className="hl-item" key={h.id} onClick={() => seek(h.time)}>
                     <button
                       type="button"
                       className="hl-swatch"
@@ -759,7 +732,7 @@ export function Viewer(props: ViewerProps) {
                         });
                       }}
                     />
-                    <span className="hl-time mono">{formatDuration(h.time, true)}</span>
+                    <span className="hl-time mono">{formatDuration(h.time)}</span>
                     {renaming === h.id ? (
                       <InlineRename
                         className="hl-rename"
@@ -830,6 +803,28 @@ export function Viewer(props: ViewerProps) {
                 <button type="button" className="btn btn-quiet btn-sm" onClick={() => setTagging(clip)}>
                   {t('viewer.game')}
                 </button>
+                <button
+                  type="button"
+                  className="btn btn-quiet btn-sm"
+                  title={t('card.copyOriginalShort')}
+                  onClick={() => props.onCopyFile(clip)}>
+                  {t('card.copyOriginalShort')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-quiet btn-sm"
+                  title={
+                    clip.discord_status === 'preparing'
+                      ? t('card.discordPreparing')
+                      : t('card.copyForDiscord')
+                  }
+                  onClick={() => props.onCopyDiscord(clip)}>
+                  {clip.discord_status === 'preparing'
+                    ? t('card.discordPreparing')
+                    : clip.discord_status === 'failed'
+                      ? t('card.discordUnavailable')
+                      : t('card.copyForDiscord')}
+                </button>
                 <button type="button" className="btn btn-quiet btn-sm" onClick={() => props.onTrim(clip)}>
                   {t('viewer.trim')}
                 </button>
@@ -858,24 +853,6 @@ export function Viewer(props: ViewerProps) {
           </div>
         </div>
 
-        <PlayerBar
-          clip={clip}
-          paused={paused}
-          current={position.current}
-          duration={duration}
-          volume={volume}
-          muted={muted}
-          canStepBack={index > 0}
-          canStepForward={index >= 0 && index < clips.length - 1}
-          onToggle={toggle}
-          onStep={step}
-          onVolume={applyVolume}
-          onToggleMute={toggleMuted}
-          onShare={() => props.onShare(clip)}
-          onShareMenu={() => props.onShareMenu(clip)}
-          shareLabel={props.shareLabel}
-          onClose={onClose}
-        />
       </div>
 
       <GameTagModal clip={tagging} onClose={() => setTagging(null)} />
@@ -905,163 +882,29 @@ export function Viewer(props: ViewerProps) {
   );
 }
 
-/**
- * The bar under the viewer.
- *
- * It used to carry a second scrub track driven by the same playhead as the
- * modal's own timeline, which meant two playheads for one video and no volume
- * control anywhere. The timeline above owns seeking, because it is the one
- * with the highlight markers on it, so the space here went to the audio (#174).
- */
-function PlayerBar({
-  clip,
-  paused,
-  current,
-  duration,
-  volume,
-  muted,
-  canStepBack,
-  canStepForward,
-  onToggle,
-  onStep,
-  onVolume,
-  onToggleMute,
-  onShare,
-  onShareMenu,
-  shareLabel,
-  onClose,
-}: {
-  clip: Clip;
-  paused: boolean;
-  current: number;
-  duration: number;
-  volume: number;
-  muted: boolean;
-  canStepBack: boolean;
-  canStepForward: boolean;
-  onToggle: () => void;
-  onStep: (delta: number) => void;
-  onVolume: (next: number) => void;
-  onToggleMute: () => void;
-  onShare: () => void;
-  onShareMenu: () => void;
-  shareLabel: string;
-  onClose: () => void;
-}) {
+/** Native range so arrows and screen readers work without custom handlers. */
+function SpeedControl({speed, onChange}: {speed: number; onChange: (next: number) => void}) {
+  const filled = ((speed - 0.25) / 1.75) * 100;
   return (
-    <div className="player-bar">
-      <div className="player-clip">
-        {clip.thumb_url ? <img src={clip.thumb_url} alt="" /> : <span className="player-thumb-empty" />}
-        <div className="player-titles">
-          <b>{clipTitle(clip)}</b>
-          <span className="mono">{clip.game || ''}</span>
-        </div>
-      </div>
-
-      <div className="player-controls">
-        <button
-          type="button"
-          className="player-btn"
-          onClick={() => onStep(-1)}
-          disabled={!canStepBack}
-          aria-label={t('viewer.prevClip')}>
-          <StepGlyph dir="back" />
-        </button>
-        <button type="button" className="player-main" onClick={onToggle} aria-label={paused ? t('viewer.play') : t('viewer.pause')}>
-          {paused ? <PlayGlyph /> : <PauseGlyph />}
-        </button>
-        <button
-          type="button"
-          className="player-btn"
-          onClick={() => onStep(1)}
-          disabled={!canStepForward}
-          aria-label={t('viewer.nextClip')}>
-          <StepGlyph dir="forward" />
-        </button>
-      </div>
-
-      <div className="player-audio">
-        <span className="mono player-tc">
-          {formatDuration(current, true)} / {formatDuration(duration, true)}
-        </span>
-        <VolumeControl
-          volume={volume}
-          muted={muted}
-          onChange={onVolume}
-          onToggleMute={onToggleMute}
-        />
-      </div>
-
-      <div className="player-extra">
-        <button
-          type="button"
-          className="player-btn"
-          onClick={onShare}
-          onContextMenu={e => {
-            e.preventDefault();
-            onShareMenu();
-          }}
-          title={shareLabel}
-          aria-label={shareLabel}>
-          <ShareGlyph />
-        </button>
-        <button type="button" className="player-btn" onClick={onClose} aria-label={t('viewer.closePlayer')}>
-          <IconClose size={15} />
-        </button>
-      </div>
+    <div className="player-speed">
+      <input
+        type="range"
+        className="player-speed-range"
+        min={0.25}
+        max={2}
+        step={0.25}
+        value={speed}
+        aria-label={t('viewer.playbackSpeed')}
+        title={t('viewer.playbackSpeed')}
+        style={{['--filled' as string]: `${filled}%`}}
+        onChange={e => onChange(Number(e.target.value))}
+      />
+      <span className="mono player-speed-value">{speed.toFixed(2)}x</span>
     </div>
   );
 }
 
-/** A seekable track. Click anywhere, or press and drag along it. */
-function Scrubber({percent, onSeek}: {percent: number; onSeek: (ratio: number) => void}) {
-  const trackRef = useRef<HTMLDivElement>(null);
-
-  const ratioAt = (clientX: number): number | null => {
-    const rect = trackRef.current?.getBoundingClientRect();
-    if (!rect || !rect.width) return null;
-    return clamp01((clientX - rect.left) / rect.width);
-  };
-
-  const begin = (event: React.PointerEvent) => {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    const first = ratioAt(event.clientX);
-    if (first !== null) onSeek(first);
-
-    const move = (moveEvent: PointerEvent) => {
-      const next = ratioAt(moveEvent.clientX);
-      if (next !== null) onSeek(next);
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move, true);
-      window.removeEventListener('pointerup', up, true);
-      window.removeEventListener('pointercancel', up, true);
-    };
-    window.addEventListener('pointermove', move, true);
-    window.addEventListener('pointerup', up, true);
-    window.addEventListener('pointercancel', up, true);
-  };
-
-  return (
-    <div className="player-track" ref={trackRef} onPointerDown={begin}>
-      <div className="player-fill" style={{width: `${percent}%`}} />
-      <div className="player-knob" style={{left: `${percent}%`}} />
-    </div>
-  );
-}
-
-/**
- * Speaker plus level.
- *
- * The track is a native range input: arrows, Home, End and a screen reader all
- * come from the platform rather than from a hand-rolled div with a role on it.
- * That approach and the stylesheet behind it are voltek's, from #179.
- *
- * Mute is kept as its own flag rather than as a level of zero, so muting does
- * not throw away the level the user chose. Storing zero is what made unmuting
- * after a restart jump back to full volume.
- */
+/** Native range keeps keyboard/AT behaviour; mute keeps the chosen level (#179). */
 function VolumeControl({
   volume,
   muted,
@@ -1073,8 +916,6 @@ function VolumeControl({
   onChange: (next: number) => void;
   onToggleMute: () => void;
 }) {
-  // Muted shows an empty track, so the control always agrees with what is
-  // coming out of the speakers rather than with the number behind it.
   const shown = muted ? 0 : volume;
 
   return (
@@ -1096,9 +937,14 @@ function VolumeControl({
         step={0.01}
         value={shown}
         aria-label={t('viewer.volume')}
+        aria-valuetext={`${Math.round(shown * 100)}%`}
+        title={`${t('viewer.volume')}: ${Math.round(shown * 100)}%`}
         style={{['--filled' as string]: `${shown * 100}%`}}
         onChange={e => onChange(Number(e.target.value))}
       />
+      <span className="player-volume-value mono" aria-hidden="true">
+        {Math.round(shown * 100)}%
+      </span>
     </div>
   );
 }
@@ -1191,11 +1037,6 @@ const PauseGlyph = () => (
     <path d="M7 4h3.5v16H7zM13.5 4H17v16h-3.5z" />
   </svg>
 );
-const StepGlyph = ({dir}: {dir: 'back' | 'forward'}) => (
-  <svg viewBox="0 0 24 24" width={13} height={13} fill="currentColor" aria-hidden="true">
-    <path d={dir === 'back' ? 'M6 4h2v16H6zM20 4 9.5 12 20 20z' : 'M18 4h-2v16h2zM4 4l10.5 8L4 20z'} />
-  </svg>
-);
 const CameraGlyph = () => (
   <svg {...stroke} width={15} height={15} strokeWidth={2}>
     <path d="M3 8.5A1.5 1.5 0 0 1 4.5 7h2L8 4.5h8L17.5 7h2A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" />
@@ -1214,13 +1055,5 @@ const SpeakerGlyph = ({level}: {level: number}) => (
     ) : (
       <path d="M14.8 9.8a3 3 0 0 1 0 4.4M17.3 7.6a6.5 6.5 0 0 1 0 8.8" />
     )}
-  </svg>
-);
-const ShareGlyph = () => (
-  <svg {...stroke} width={15} height={15} strokeWidth={2}>
-    <circle cx="18" cy="5" r="3" />
-    <circle cx="6" cy="12" r="3" />
-    <circle cx="18" cy="19" r="3" />
-    <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
   </svg>
 );

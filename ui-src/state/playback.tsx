@@ -169,12 +169,25 @@ export function PlaybackProvider({children}: {children: ReactNode}) {
     [notify],
   );
 
-  const copyDiscordFile = useCallback(
+  const copyFile = useCallback(
     (clip: Clip) =>
+      void api
+        .copyClipFile(clip.slug)
+        .then(() => say(t('card.videoCopied')))
+        .catch(fail(t('card.errCopyVideo'))),
+    [fail, say],
+  );
+
+  const copyDiscordFile = useCallback(
+    (clip: Clip) => {
+      if (clip.discord_status === 'preparing') {
+        say(t('card.discordPreparing'));
+      }
       void api
         .copyClipFile(clip.slug, {discord: true})
         .then(() => say(t('card.discordCopied'), t('card.discordCopiedDetail')))
-        .catch(fail(t('card.errCopyVideo'))),
+        .catch(fail(t('card.errDiscordCopy')));
+    },
     [fail, say],
   );
 
@@ -206,6 +219,8 @@ export function PlaybackProvider({children}: {children: ReactNode}) {
         onTrim={clip => setTrimSlug(clip.slug)}
         trimOpen={trimSlug !== null}
         onRename={rename}
+        onCopyFile={copyFile}
+        onCopyDiscord={copyDiscordFile}
         onShare={share}
         onShareMenu={shareMenu}
         shareLabel={shareButtonLabel(discordFile)}

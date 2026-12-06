@@ -1523,6 +1523,11 @@ class GSRStartFallbackTests(unittest.IsolatedAsyncioTestCase):
 
 
 class RecorderAudioCommandTests(unittest.TestCase):
+    def setUp(self) -> None:
+        patcher = mock.patch("vice.recorder.monitor_names", return_value={})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_list_display_options_parses_gsr_capture_options(self) -> None:
         gsr_out = "\n".join(
             [

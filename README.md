@@ -127,6 +127,8 @@ The Flatpak also works on any other distro with Flatpak installed.
 
 **Share links that just work.** Every clip gets a public URL the moment you save it, no upload step, no size limit. Paste it into Discord and it plays inline as an embed, tinted to match your theme color.
 
+**Two copy paths, no guesswork.** One button copies the high-quality link; the other copies a Discord-sized file made on demand. Automatic background preparation is available in Settings → Sharing but is not recommended while gaming. The original file is never touched.
+
 **A real timeline editor, built in.** Multiple video and audio tracks, transitions, and text overlays, all free and included. Trim, arrange, and layer clips into something bigger without leaving Vice.
 
 **Playlists.** Clips file themselves into a playlist for whatever game you were playing, automatically. Make your own for anything else, and drag clips between them.
@@ -165,8 +167,10 @@ The Flatpak also works on any other distro with Flatpak installed.
 | **F9 · F9** (double-tap) | Start / stop a session recording |
 | **F9** during a session | Drop a highlight at this moment |
 | **Click a thumbnail** | Open viewer · ← → next/prev · **H** new highlight · **Esc** close |
-| **Share** | Copy the public URL (pastes into Discord as a playable embed) |
-| **Right-click Share** | Copy the clip as a file sized for Discord: 20 MB, or 50 or 500 MB for Nitro (Settings → Sharing) |
+| **Viewer controls** | Play/pause, seek, 0.25×–2× speed, and volume below the video |
+| **Link button** | Copy the public URL (pastes into Discord as a playable embed) |
+| **Discord button** | Copy the Discord-sized file: 20 MB, or 50 or 500 MB for Nitro (Settings → Sharing). The file is made on demand; automatic preparation is optional and not recommended |
+| **Right-click Discord button** | Open the share sheet for the link, file path, and other actions |
 | **Trim** | Drag handles to crop a clip in place |
 
 Clips live in `~/Videos/Vice/`. Closing the window keeps the daemon recording; reopen from your launcher any time.
@@ -218,7 +222,7 @@ vice doctor         Run startup diagnostics
 vice uninstall      Remove Vice cleanly
 ```
 
-The systemd user service created by the installer runs `vice start --no-open-ui`, so Vice clips at login without opening a window. Custom systemd/Nix units can use the same command.
+The systemd user service created by the installer runs `vice start --no-open-ui`, so Vice clips at login without opening a window. Opening the GUI at login is a separate opt-in in Settings → General; on Linux it writes an XDG autostart entry, and inside Flatpak it uses `flatpak run io.github.splitshotz.Vice --startup`.
 
 ## Configuration
 
@@ -267,6 +271,7 @@ port              = 8765  # local control UI (always 127.0.0.1)
 public_port       = 8766  # public share-only server (defaults to port + 1)
 cloudflare_tunnel = true
 base_url          = ""    # optional public origin override (reverse proxy / custom domain)
+prepare_discord_copy = false # background resize on save; not recommended while gaming
 discord_max_mb    = 20    # size of a Discord copy: 20 (free), 50 (Nitro Basic) or 500 (Nitro)
 
 [discord]
@@ -282,11 +287,15 @@ sound_volume = 1.0   # clip and session tones, 0.0 to 1.0. 0 plays nothing
 
 [ui]
 close_to_tray = false # X / in-app Minimize release the GUI, not the recorder
+launch_on_startup = false # XDG autostart entry for the GUI; recorder unit is separate
+start_minimized = false # autostart launches straight to the tray
 ```
 
 Notes:
 
 - `notifications.sound_volume` controls the ping when a clip is saved and the session start, stop and highlight tones. Set it to 0, or slide it to Off in Settings → Audio, and Vice plays nothing at all rather than playing silence.
+
+- `ui.launch_on_startup` adds an XDG autostart entry for the GUI; the recording daemon's systemd unit stays independent. `ui.start_minimized` applies only to those autostart launches, so opening Vice by hand still shows the window. Without a system tray, an autostart launch shows the window instead.
 
 - `updates.check_on_start` asks the GitHub releases API at most once a day whether a newer Vice is out, and shows a notice with a few lines from the release notes when there is. Nothing about you or your clips is sent, the notice appears once per release and leaves only a small chip in the top bar after you dismiss it, and a failed check is silent. Turn it off in Settings → Advanced, or with this key.
 

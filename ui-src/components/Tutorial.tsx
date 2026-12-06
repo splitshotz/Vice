@@ -1,4 +1,4 @@
-import {useCallback, useLayoutEffect, useRef, useState} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {flushSync} from 'react-dom';
 
 import {api} from '../lib/api';
@@ -136,6 +136,12 @@ export function Tutorial({open, onClose}: {open: boolean; onClose: () => void}) 
   const duration = (state.config?.recording?.clip_duration as number | undefined) ?? 20;
   const buffer = (state.config?.recording?.buffer_duration as number | undefined) ?? 60;
   const clipDuration = (state.config?.recording?.clip_duration as number | undefined) ?? 20;
+  const [clipDraft, setClipDraft] = useState(clipDuration);
+  const clipDraftRef = useRef(clipDraft);
+  useEffect(() => {
+    setClipDraft(clipDuration);
+    clipDraftRef.current = clipDuration;
+  }, [clipDuration]);
   const clipKey = (state.config?.hotkeys?.clip as string | undefined) ?? '';
   const shotKey = (state.config?.hotkeys?.screenshot as string | undefined) ?? '';
   const accent = state.accent;
@@ -155,6 +161,12 @@ export function Tutorial({open, onClose}: {open: boolean; onClose: () => void}) 
         holdMs: 7000,
       }),
     );
+  };
+
+  const commitClipDuration = () => {
+    const next = clipDraftRef.current;
+    if (next === clipDuration) return;
+    persist({recording: {clip_duration: next, buffer_duration: Math.max(buffer, next)}});
   };
 
   const finish = () => {
@@ -294,27 +306,27 @@ export function Tutorial({open, onClose}: {open: boolean; onClose: () => void}) 
         ) : page === 3 ? (
           <>
             <p>{t('tutorial.bufferBody')}</p>
-            <div className="tut-buffer">
+            <div
+              className="tut-buffer"
+              onPointerUp={commitClipDuration}
+              onKeyUp={commitClipDuration}
+              onBlur={commitClipDuration}>
               <Slider
                 label={t('tutorial.bufferLabel')}
                 exact
-                value={clipDuration}
+                value={clipDraft}
                 min={5}
                 max={300}
                 step={5}
-                // The buffer is what a clip is cut out of, so it is pushed up to
-                // match rather than left behind where the daemon would clamp the
-                // clip back down without saying so.
-                onChange={next =>
-                  persist({
-                    recording: {clip_duration: next, buffer_duration: Math.max(buffer, next)},
-                  })
-                }
+                onChange={next => {
+                  clipDraftRef.current = next;
+                  setClipDraft(next);
+                }}
                 format={v => formatDuration(v, true)}
               />
             </div>
             <p className="tut-note">
-              {t('tutorial.bufferNote', {buffer: formatDuration(Math.max(buffer, clipDuration), true)})}
+              {t('tutorial.bufferNote', {buffer: formatDuration(Math.max(buffer, clipDraft), true)})}
             </p>
             <Option
               title={t('tutorial.gameCaptureTitle')}
