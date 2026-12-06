@@ -155,7 +155,9 @@ class FlatpakRecorderTests(_FakeHost):
         # as in the Nix sandbox, would not know what to run.
         fake = Path(self.tmp.name) / "gpu-screen-recorder"
         fake.symlink_to(sys.executable)
-        args = ["-c", "import time; time.sleep(30)"]
+        # The comment makes the command line this run's own: two suites on
+        # one machine each found the other's process.
+        args = ["-c", f"import time; time.sleep(30)  # {os.getpid()} {self.tmp.name}"]
         proc = subprocess.Popen(["gpu-screen-recorder", *args], executable=str(fake))
         self.addCleanup(proc.wait)
         self.addCleanup(proc.kill)
@@ -297,7 +299,8 @@ class PlatformInfoTests(unittest.TestCase):
             "run/host/os-release": 'ID=steamos\nVARIANT_ID=steamdeck\n',
         }, {**FLATPAK_ENV, "GAMESCOPE_WAYLAND_DISPLAY": "gamescope-0"})
         self.assertEqual(info, {"device": "steamdeck", "os_id": "steamos", "variant": "steamdeck",
-                                "immutable": True, "packaging": "flatpak", "session": "gamescope"})
+                                "immutable": True, "fedora_atomic": False,
+                                "packaging": "flatpak", "session": "gamescope"})
 
     def test_oled_deck(self) -> None:
         info = self._detect({"sys/class/dmi/id/board_vendor": "Valve",
@@ -305,18 +308,35 @@ class PlatformInfoTests(unittest.TestCase):
         self.assertEqual(info["device"], "steamdeck")
 
     def test_bazzite_and_fedora_atomic_are_immutable(self) -> None:
-        self.assertTrue(self._detect({"etc/os-release": "ID=bazzite\nID_LIKE=fedora\n"})["immutable"])
+        bazzite = self._detect({"etc/os-release": "ID=bazzite\nID_LIKE=fedora\n"})
+        self.assertTrue(bazzite["immutable"])
+        self.assertTrue(bazzite["fedora_atomic"])
         info = self._detect({"etc/os-release": "ID=fedora\nVARIANT_ID=kinoite\n",
                              "run/ostree-booted": ""})
         self.assertTrue(info["immutable"])
+        self.assertTrue(info["fedora_atomic"])
         self.assertEqual(info["variant"], "kinoite")
+
+    def test_fedora_atomic_is_recognised_from_inside_the_flatpak(self) -> None:
+        # The sandbox has no /run/ostree-booted, only the host's os-release.
+        for variant in ("silverblue", "kinoite", "cosmic-atomic"):
+            info = self._detect({"run/host/os-release": f"ID=fedora\nVARIANT_ID={variant}\n"},
+                                FLATPAK_ENV)
+            self.assertTrue(info["fedora_atomic"], variant)
+
+    def test_plain_fedora_and_steamos_take_the_usual_input_group_steps(self) -> None:
+        self.assertFalse(self._detect({"etc/os-release": "ID=fedora\nVARIANT_ID=workstation\n"})
+                         ["fedora_atomic"])
+        self.assertFalse(self._detect({"etc/os-release": "ID=steamos\nID_LIKE=arch\n"})
+                         ["fedora_atomic"])
 
     def test_arch_desktop(self) -> None:
         info = self._detect({"etc/os-release": 'ID=arch\n',
                              "sys/class/dmi/id/board_vendor": "ASUSTeK"},
                             {"XDG_CURRENT_DESKTOP": "Hyprland"}, packaging=lambda: "aur")
         self.assertEqual(info, {"device": "desktop", "os_id": "arch", "variant": "",
-                                "immutable": False, "packaging": "aur", "session": "Hyprland"})
+                                "immutable": False, "fedora_atomic": False,
+                                "packaging": "aur", "session": "Hyprland"})
 
 
 class FlatpakDaemonTests(unittest.TestCase):
@@ -367,12 +387,15 @@ class InstallGsrEndpointTests(unittest.IsolatedAsyncioTestCase):
 
 
 # Refuses Wayland the way the real overlay does when the compositor hides
-# layer-shell from the sandbox, and records the environment it ran under.
+# layer-shell from the sandbox, and records the environment it ran under. The
+# pause before exiting stands in for a slow machine, where the host saw the
+# error before the process ended (#320).
 _NO_LAYER_SHELL_OVERLAY = textwrap.dedent("""\
     import json, os, sys, time
     log = sys.argv[1]
     if os.environ.get("WAYLAND_DISPLAY"):
         print(json.dumps({"t": "error", "reason": "no-layer-shell"}), flush=True)
+        time.sleep(0.3)
         sys.exit(3)
     with open(log, "w") as fh:
         json.dump({"gdk": os.environ.get("GDK_BACKEND")}, fh)
@@ -421,3 +444,27 @@ class OverlayFallbackTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WindowIdentityTests(unittest.TestCase):
+    """The window must name the launcher it came from (#331)."""
+
+    def test_window_names_the_desktop_file_each_install_ships(self) -> None:
+        from vice import app
+        repo = Path(__file__).resolve().parent.parent
+        manifest = (repo / "packaging/flatpak/io.github.splitshotz.Vice.yml").read_text()
+        self.assertIn("share/applications/${FLATPAK_ID}.desktop", manifest)
+        installs = {"PKGBUILD": "applications/vice.desktop",
+                    "nix/package.nix": "applications/vice.desktop",
+                    "install.sh": '"$APP_DIR/vice.desktop"'}
+        for packaging, path in installs.items():
+            self.assertIn(path, (repo / packaging).read_text(), packaging)
+        with mock.patch.dict(os.environ, FLATPAK_ENV):
+            self.assertEqual(app._desktop_file_name(), runtime.VICE_FLATPAK_ID)
+        with mock.patch.dict(os.environ, {"FLATPAK_ID": ""}):
+            self.assertEqual(app._desktop_file_name(), "vice")
+
+    def test_startup_wm_class_is_the_x11_class_qt_sets(self) -> None:
+        repo = Path(__file__).resolve().parent.parent
+        for source in ("vice.desktop", "install.sh"):
+            self.assertIn("StartupWMClass=vice-app\n", (repo / source).read_text(), source)

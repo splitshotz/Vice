@@ -16,6 +16,29 @@ from vice import app, main
 from vice.runtime import claim_daemon_lock, daemon_is_running
 
 
+def _spawn_and_wait_for_exec(testcase, argv: list[str]) -> subprocess.Popen:
+    """Popen returns at the fork, while /proc still shows this runner's argv."""
+    proc = subprocess.Popen(argv)
+    testcase.addCleanup(proc.wait)
+    testcase.addCleanup(proc.kill)
+    cmdline = Path(f"/proc/{proc.pid}/cmdline")
+    deadline = time.monotonic() + 5
+    while cmdline.read_bytes().split(b"\0")[-2:-1] != [argv[-1].encode()]:
+        if time.monotonic() > deadline:
+            testcase.fail(f"{argv} did not start")
+        time.sleep(0.01)
+    return proc
+
+
+def _process_named_like_the_daemon(testcase) -> subprocess.Popen:
+    return _spawn_and_wait_for_exec(
+        testcase, [sys.executable, "-c", "import time; time.sleep(60)", "vice", "start"])
+
+
+def _unrelated_process(testcase) -> subprocess.Popen:
+    return _spawn_and_wait_for_exec(testcase, ["sleep", "60"])
+
+
 class DaemonOwnershipTests(unittest.TestCase):
     def test_lock_excludes_another_launch_until_the_owner_closes_it(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -60,6 +83,14 @@ class DaemonOwnershipTests(unittest.TestCase):
                     self.assertFalse(daemon_is_running(path, pid))
                     kill.assert_not_called()
 
+    def test_a_reused_pid_is_not_taken_for_the_daemon(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pid = Path(tmp) / "vice.pid"
+            pid.write_text(str(_unrelated_process(self).pid))
+            self.assertFalse(daemon_is_running(Path(tmp) / "vice.sock", pid))
+            pid.write_text(str(_process_named_like_the_daemon(self).pid))
+            self.assertTrue(daemon_is_running(Path(tmp) / "vice.sock", pid))
+
     def test_a_busy_listener_keeps_its_socket(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "vice.sock"
@@ -79,7 +110,7 @@ class DaemonOwnershipTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "vice.sock"
             pid = Path(tmp) / "vice.pid"
-            pid.write_text(str(os.getpid()))
+            pid.write_text(str(_process_named_like_the_daemon(self).pid))
             with socket.socket(socket.AF_UNIX) as listener:
                 listener.bind(str(path))
             with mock.patch.object(app, "SOCKET_FILE", path), \
@@ -95,7 +126,7 @@ class DaemonOwnershipTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             pid = Path(tmp) / "vice.pid"
             path = Path(tmp) / "vice.sock"
-            pid.write_text(str(os.getpid()))
+            pid.write_text(str(_process_named_like_the_daemon(self).pid))
             path.touch()
             with mock.patch.object(app, "SOCKET_FILE", path), \
                  mock.patch.object(app, "PID_FILE", pid), \
@@ -237,6 +268,14 @@ class DaemonProcessTests(unittest.TestCase):
             self.assertIsNone(first.poll())
             self.assertEqual((root / "vice.pid").read_text(), str(first.pid))
             self._reap(first)
+
+    def test_starts_when_a_pid_left_from_before_a_reboot_now_names_another_process(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "vice.pid").write_text(str(_unrelated_process(self).pid))
+            daemon = self._spawn(root)
+            self._wait_for_owner(root, daemon)
+            self._reap(daemon)
 
     def test_upgrade_waits_for_old_process_and_claims_its_socket(self):
         with tempfile.TemporaryDirectory() as tmp:

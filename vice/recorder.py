@@ -1240,7 +1240,8 @@ def _gsr_monitor_listing_line(line: str) -> bool:
 def _gsr_progress_line(line: str) -> bool:
     """GSR prints a throughput line every second. Keeping those would push the
     one line that explains a death straight out of the tail."""
-    return bool(re.match(r"^\s*(update|damage)\s+fps:", line, re.IGNORECASE))
+    # Newer builds prefix it: "gsr info: update fps: 60, damage fps: 60".
+    return bool(re.match(r"^\s*(gsr info:\s*)?(update|damage)\s+fps:", line, re.IGNORECASE))
 
 
 def _gsr_runtime_error(raw: str) -> Optional[str]:
@@ -1590,6 +1591,42 @@ def _signal_group(proc: asyncio.subprocess.Process, sig: int) -> None:
         pass
 
 
+async def _terminate_clip_encoder(
+    proc: asyncio.subprocess.Process, timeout: float = 5.0,
+) -> bool:
+    """Stop a one-shot clip encoder and confirm it has exited before reuse."""
+    if proc.returncode is None:
+        try:
+            proc.terminate()
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+        try:
+            await asyncio.wait_for(proc.wait(), timeout=timeout)
+        except asyncio.TimeoutError:
+            try:
+                proc.kill()
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+            try:
+                await asyncio.wait_for(proc.wait(), timeout=timeout)
+            except asyncio.TimeoutError:
+                log.error(
+                    "Clip encoder pid=%s did not stop; keeping its output path reserved",
+                    proc.pid,
+                )
+                return False
+        except Exception as exc:
+            log.error("Could not confirm clip encoder pid=%s stopped: %s", proc.pid, exc)
+            return False
+
+    if proc.stderr is not None:
+        try:
+            await proc.stderr.read()
+        except Exception as exc:
+            log.debug("Could not drain clip encoder stderr: %s", exc)
+    return proc.returncode is not None
+
+
 async def _terminate_group(proc: asyncio.subprocess.Process, timeout: float = 5.0) -> None:
     """Ask a capture process group to stop, then make sure it did.
 
@@ -1730,6 +1767,12 @@ class Recorder(ABC):
         self._session_active = False
         self._session_proc: Optional[asyncio.subprocess.Process] = None
         self._session_path: Optional[Path] = None
+        # Keep session paths after stop while their files remain in the output
+        # directory: a GSR replay flush may still be waiting when a session ends.
+        self._session_paths: set[Path] = set()
+        # Path selection is synchronous on the daemon's event loop. Reserving
+        # before the next await makes clip/session allocation indivisible.
+        self._reserved_output_paths: set[Path] = set()
         self._session_start: float = 0.0
         self._session_program = ""
         # Why the last clip failed, for the toast. A generic "check the log"
@@ -1804,8 +1847,8 @@ class Recorder(ABC):
         Session recording uses ffmpeg regardless of the replay-buffer backend
         so that we get a single contiguous output file to stamp highlights into.
         """
-        if self._session_active:
-            log.warning("Session already active")
+        if self._session_active or self._session_path is not None:
+            log.warning("Session already active or starting")
             return None
 
         out_dir = resolve_path(self.cfg.output.directory)
@@ -1813,34 +1856,39 @@ class Recorder(ABC):
         out_path = _next_session_path(
             out_dir, _container(self.cfg.recording), tag,
             template=self._clip_name_template(),
+            reserved_paths=self._reserved_output_paths,
         )
+        self._session_paths.add(out_path)
+        # Set this before _build_session_cmd or _spawn_capture can yield. GSR
+        # must know the path even while the capture process is still starting.
+        self._session_path = out_path
 
-        cmd = self._build_session_cmd(out_path)
-        if cmd is None:
-            log.error("Cannot build session recording command for this environment")
-            return None
-
-        log.info("Starting session recording: %s", " ".join(cmd))
-        stderr_target = (
-            asyncio.subprocess.PIPE
-            if cmd and cmd[0] in {"wf-recorder", "ffmpeg"}
-            else asyncio.subprocess.DEVNULL
-        )
         try:
-            self._session_proc = await _spawn_capture(cmd, stderr_target)
-        except Exception as exc:
-            log.error("Failed to start session recording: %s", exc)
-            return None
+            cmd = self._build_session_cmd(out_path)
+            if cmd is None:
+                log.error("Cannot build session recording command for this environment")
+                return None
 
-        self._session_program = _program_name(cmd)
-        try:
+            log.info("Starting session recording: %s", " ".join(cmd))
+            stderr_target = (
+                asyncio.subprocess.PIPE
+                if cmd and cmd[0] in {"wf-recorder", "ffmpeg"}
+                else asyncio.subprocess.DEVNULL
+            )
+            try:
+                self._session_proc = await _spawn_capture(cmd, stderr_target)
+            except Exception as exc:
+                log.error("Failed to start session recording: %s", exc)
+                return None
+
+            self._session_program = _program_name(cmd)
             try:
                 await asyncio.wait_for(self._session_proc.wait(), timeout=1.0)
             except asyncio.TimeoutError:
                 self._session_active = True
-                self._session_path = out_path
                 self._session_start = time.time()
                 return out_path
+
             stderr_text = await _read_stream_text(self._session_proc.stderr)
             detail = _summarize_process_error(
                 self._session_program,
@@ -1851,12 +1899,28 @@ class Recorder(ABC):
             return None
         finally:
             if not self._session_active:
+                proc = self._session_proc
+                stopped = proc is None
                 try:
-                    await _terminate_session_capture(self._session_proc)
+                    if proc is not None:
+                        try:
+                            await _terminate_session_capture(proc)
+                        except asyncio.CancelledError:
+                            # _terminate_session_capture reaps the writer before
+                            # propagating cancellation to this caller.
+                            stopped = True
+                            raise
+                        stopped = True
                 finally:
                     self._session_proc = None
                     self._session_path = None
                     self._session_program = ""
+                    # If termination itself failed, retain the reservation and
+                    # exclusion: the writer's final state is not established.
+                    if stopped:
+                        self._reserved_output_paths.discard(out_path)
+                        if not out_path.exists():
+                            self._session_paths.discard(out_path)
 
     async def stop_session(self) -> Optional[Path]:
         """
@@ -1876,12 +1940,24 @@ class Recorder(ABC):
         # Ask the recorder to stop gracefully, then reap anything it forked.
         # The SIGKILL only lands after the leader has exited, so it can never
         # cut a container short.
+        stopped = False
         try:
-            await _terminate_session_capture(proc)
+            try:
+                await _terminate_session_capture(proc)
+            except asyncio.CancelledError:
+                # Cleanup is shielded inside the helper and is complete before
+                # cancellation reaches this method.
+                stopped = True
+                raise
+            stopped = True
         finally:
             self._session_proc = None
             self._session_path = None
             self._session_program = ""
+            if stopped and path is not None:
+                self._reserved_output_paths.discard(path)
+                if not path.exists():
+                    self._session_paths.discard(path)
 
         stderr_text = await _read_stream_text(proc.stderr)
         if not path or not path.exists():
@@ -1975,18 +2051,21 @@ def _media_file_names(out_dir: Path) -> set[str]:
     return {f.name for f in out_dir.glob("*.mp4")} | {f.name for f in out_dir.glob("*.mkv")}
 
 
-def _gsr_replay_candidates(current: set[str], baseline: set[str]) -> set[str]:
+def _gsr_replay_candidates(
+    current: set[str], baseline: set[str], excluded_names: Optional[set[str]] = None,
+) -> set[str]:
     """New media files that could be a replay GSR just flushed.
 
-    GSR names its replay files itself (date-based); anything Vice creates,
-    sequential clips, session recordings, in-place-edit temp files, can
-    never be the flushed replay, so those names are never claimed even if
-    they appear in the output directory mid-save.
+    GSR names its replay files itself (date-based). Exclude legacy Vice names,
+    paths the recorder has reserved or used for sessions, and in-place-edit
+    temp files; custom templates cannot make a session look like a replay.
     """
+    excluded = excluded_names or set()
     return {
         name
         for name in current - baseline
-        if not name.startswith(("Vice_Clip_", "Vice_Session_"))
+        if name not in excluded
+        and not name.startswith(("Vice_Clip_", "Vice_Session_"))
         and not any(t in name for t in (".trim.", ".trimming.", ".wm.", ".fix."))
     }
 
@@ -2009,20 +2088,30 @@ VIDEO_EXTS = ("mp4", "mkv")
 IMAGE_EXTS = ("png", "jpg", "jpeg")
 
 
+def _reserved_names_in(out_dir: Path, reserved_paths: Optional[set[Path]]) -> set[str]:
+    """Names reserved by this recorder in the requested output directory."""
+    if not reserved_paths:
+        return set()
+    return {path.name for path in reserved_paths if path.parent == out_dir}
+
+
 def _next_numbered_path(
     out_dir: Path,
     stem: str,
     ext: str,
     tag: Optional[str] = None,
     known_exts: tuple[str, ...] = VIDEO_EXTS,
+    reserved_paths: Optional[set[Path]] = None,
 ) -> Path:
     """Next available <stem>_N[_Tag].<ext> path. Numbering counts every
     container and tag variant so tagged clips never collide."""
     max_n = 0
     alternatives = "|".join(known_exts)
     pattern = re.compile(rf"^{stem}_(\d+)(?:_.+)?\.(?:{alternatives})$")
-    for f in out_dir.glob(f"{stem}_*"):
-        m = pattern.match(f.name)
+    names = {f.name for f in out_dir.glob(f"{stem}_*")}
+    names.update(_reserved_names_in(out_dir, reserved_paths))
+    for name in names:
+        m = pattern.match(name)
         if m:
             n = int(m.group(1))
             if n > max_n:
@@ -2087,9 +2176,9 @@ _MARKER_PATTERNS = {
 
 
 def _template_number_pattern(template: str) -> Optional[re.Pattern]:
-    """Matches any clip this template has named, capturing its $n.
+    """Matches any recording this template has named, capturing its $n.
 
-    Date, time and game match whatever they were when that clip was saved, so
+    Date, time and game match whatever they were when the recording was saved, so
     the count carries on across minutes, days and games. Matching the current
     values instead restarted $n at 1 every minute (#243). Separator runs are
     loose because sanitizing collapses the ones an empty $game leaves behind.
@@ -2113,25 +2202,29 @@ def _template_number_pattern(template: str) -> Optional[re.Pattern]:
 
 
 def _next_templated_path(
-    out_dir: Path, template: str, ext: str, tag: Optional[str], now: datetime
+    out_dir: Path, template: str, ext: str, tag: Optional[str], now: datetime,
+    reserved_paths: Optional[set[Path]] = None,
 ) -> Optional[Path]:
-    """Path for a user-defined clip name, or None if the template is unusable.
+    """Path for a user-defined recording name, or None if the template is unusable.
 
-    $n continues the highest number already on disk for this template. Without
-    $n a template can repeat, so a numeric suffix is added to avoid clobbering
-    an existing clip."""
+    $n continues the highest number already on disk or reserved for this
+    template. Without $n a numeric suffix avoids clobbering an existing or
+    reserved recording path."""
     template = (template or "").strip()
     if not template:
         return None
 
+    reserved_names = _reserved_names_in(out_dir, reserved_paths)
     n = 1
     if "$n" in template:
         pattern = _template_number_pattern(template)
         if pattern is None:
             return None
         max_n = 0
-        for f in out_dir.glob("*"):
-            m = pattern.match(f.name)
+        names = {f.name for f in out_dir.glob("*")}
+        names.update(reserved_names)
+        for name in names:
+            m = pattern.match(name)
             if m:
                 max_n = max(max_n, int(m.group(1)))
         n = max_n + 1
@@ -2141,11 +2234,11 @@ def _next_templated_path(
         return None
 
     candidate = out_dir / f"{name}.{ext}"
-    if not candidate.exists():
+    if not candidate.exists() and candidate.name not in reserved_names:
         return candidate
     for extra in range(2, 1000):
         candidate = out_dir / f"{name}_{extra}.{ext}"
-        if not candidate.exists():
+        if not candidate.exists() and candidate.name not in reserved_names:
             return candidate
     return None
 
@@ -2155,35 +2248,54 @@ def _next_clip_path(
     ext: str = "mp4",
     tag: Optional[str] = None,
     template: str = "",
+    reserved_paths: Optional[set[Path]] = None,
 ) -> Path:
     """Return the next available clip path in out_dir. Uses the user's filename
     template when set, otherwise Vice_Clip_N[_Game].<ext>."""
     if template:
-        path = _next_templated_path(out_dir, template, ext, tag, datetime.now())
+        path = _next_templated_path(
+            out_dir, template, ext, tag, datetime.now(), reserved_paths=reserved_paths,
+        )
         if path is not None:
+            if reserved_paths is not None:
+                reserved_paths.add(path)
             return path
         log.warning(
             "Clip name template %r produced no usable filename, using default naming",
             template,
         )
-    return _next_numbered_path(out_dir, "Vice_Clip", ext, tag)
+    path = _next_numbered_path(
+        out_dir, "Vice_Clip", ext, tag, reserved_paths=reserved_paths,
+    )
+    if reserved_paths is not None:
+        reserved_paths.add(path)
+    return path
 
 
 def _next_session_path(
     out_dir: Path, ext: str = "mp4", tag: Optional[str] = None,
-    template: str = "",
+    template: str = "", reserved_paths: Optional[set[Path]] = None,
 ) -> Path:
     """Use the shared filename template, or Vice_Session_N[_Game].<ext>."""
     tag = filename_tag(tag)
     if template:
-        path = _next_templated_path(out_dir, template, ext, tag, datetime.now())
+        path = _next_templated_path(
+            out_dir, template, ext, tag, datetime.now(), reserved_paths=reserved_paths,
+        )
         if path is not None:
+            if reserved_paths is not None:
+                reserved_paths.add(path)
             return path
         log.warning(
             "Session name template %r produced no usable filename, using default naming",
             template,
         )
-    return _next_numbered_path(out_dir, "Vice_Session", ext, tag)
+    path = _next_numbered_path(
+        out_dir, "Vice_Session", ext, tag, reserved_paths=reserved_paths,
+    )
+    if reserved_paths is not None:
+        reserved_paths.add(path)
+    return path
 
 
 def next_image_path(out_dir: Path, tag: Optional[str] = None, ext: str = "png") -> Path:
@@ -2910,7 +3022,19 @@ class GSRRecorder(Recorder):
         while time.monotonic() < deadline:
             await asyncio.sleep(0.25)
             current = _media_file_names(self._out_dir)
-            new = _gsr_replay_candidates(current, baseline)
+            # Keep completed session paths excluded until their files are
+            # removed. A session can start and stop during this 20-second wait.
+            self._session_paths = {
+                path for path in self._session_paths
+                if path.exists() or path in self._reserved_output_paths
+            }
+            excluded_names = _reserved_names_in(self._out_dir, self._reserved_output_paths)
+            excluded_names.update(
+                path.name for path in self._session_paths if path.parent == self._out_dir
+            )
+            if self._session_path is not None and self._session_path.parent == self._out_dir:
+                excluded_names.add(self._session_path.name)
+            new = _gsr_replay_candidates(current, baseline, excluded_names)
             if new:
                 newest = max((self._out_dir / n for n in new), key=_mtime)
                 if not await _wait_for_finalized_clip(newest):
@@ -2939,18 +3063,22 @@ class GSRRecorder(Recorder):
                     ext=newest.suffix.lstrip(".") or "mp4",
                     tag=await self._clip_tag(),
                     template=self._clip_name_template(),
+                    reserved_paths=self._reserved_output_paths,
                 )
-                newest.rename(seq_path)
-                newest = seq_path
-                # GSR saves the entire buffer; trim to the requested clip duration.
-                trimmed = await _trim_to_last_n_seconds(newest, clip_duration)
-                await _apply_volume_mix(trimmed, self.cfg.recording)
-                await _apply_track_volumes(trimmed, self.cfg.recording)
-                if self.cfg.recording.apply_watermark:
-                    await _apply_watermark(trimmed)
-                log.info("Clip saved: %s", trimmed)
-                self._emit(trimmed)
-                return trimmed
+                try:
+                    newest.rename(seq_path)
+                    newest = seq_path
+                    # GSR saves the entire buffer; trim to the requested clip duration.
+                    trimmed = await _trim_to_last_n_seconds(newest, clip_duration)
+                    await _apply_volume_mix(trimmed, self.cfg.recording)
+                    await _apply_track_volumes(trimmed, self.cfg.recording)
+                    if self.cfg.recording.apply_watermark:
+                        await _apply_watermark(trimmed)
+                    log.info("Clip saved: %s", trimmed)
+                    self._emit(trimmed)
+                    return trimmed
+                finally:
+                    self._reserved_output_paths.discard(seq_path)
 
         self.last_clip_error = (
             "gpu-screen-recorder did not write a clip within 20 seconds. "
@@ -3230,41 +3358,65 @@ class SegmentRecorder(Recorder):
             self._out_dir,
             tag=await self._clip_tag(),
             template=self._clip_name_template(),
+            reserved_paths=self._reserved_output_paths,
         )
-
-        ffmpeg_cmd = [
-            "ffmpeg", "-hide_banner", "-loglevel", "warning",
-            "-f", "concat", "-safe", "0",
-            "-i", str(concat_list),
-            "-ss", str(skip),
-            "-t", str(clip_duration),
-            *KEEP_ALL_STREAMS,
-            "-c:v", "copy",
-            "-c:a", "copy",
-            "-movflags", "+faststart",
-            "-y", str(out_path),
-        ]
-
-        log.info("Extracting clip: %s", " ".join(ffmpeg_cmd))
+        proc = None
+        writer_stopped = True
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *ffmpeg_cmd,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            _, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+            ffmpeg_cmd = [
+                "ffmpeg", "-hide_banner", "-loglevel", "warning",
+                "-f", "concat", "-safe", "0",
+                "-i", str(concat_list),
+                "-ss", str(skip),
+                "-t", str(clip_duration),
+                *KEEP_ALL_STREAMS,
+                "-c:v", "copy",
+                "-c:a", "copy",
+                "-movflags", "+faststart",
+                "-y", str(out_path),
+            ]
+
+            log.info("Extracting clip: %s", " ".join(ffmpeg_cmd))
+            # If task cancellation interrupts process creation, the spawn
+            # outcome is uncertain; retain the reservation rather than reuse
+            # a path that a just-created ffmpeg might still be writing.
+            writer_stopped = False
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *ffmpeg_cmd,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+            except OSError:
+                writer_stopped = True
+                raise
+
+            try:
+                _, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+            except asyncio.TimeoutError:
+                log.error("ffmpeg timed out during clip extraction")
+                return None
+            writer_stopped = proc.returncode is not None
+            if not writer_stopped:
+                log.error("ffmpeg clip encoder returned without a confirmed exit")
+                return None
             if proc.returncode != 0:
                 log.error("ffmpeg clip error: %s", stderr.decode())
                 return None
-        except asyncio.TimeoutError:
-            log.error("ffmpeg timed out during clip extraction")
-            return None
 
-        if self.cfg.recording.apply_watermark:
-            await _apply_watermark(out_path)
-        log.info("Clip saved: %s", out_path)
-        self._emit(out_path)
-        return out_path
+            if self.cfg.recording.apply_watermark:
+                await _apply_watermark(out_path)
+            log.info("Clip saved: %s", out_path)
+            self._emit(out_path)
+            return out_path
+        finally:
+            if proc is not None and not writer_stopped:
+                try:
+                    writer_stopped = await _terminate_clip_encoder(proc)
+                except Exception as exc:
+                    log.error("Could not stop timed-out clip encoder: %s", exc)
+            if writer_stopped:
+                self._reserved_output_paths.discard(out_path)
 
 
 # ──────────────────────────────────────────────────────────────────────────────

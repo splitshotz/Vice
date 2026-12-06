@@ -31,7 +31,7 @@ const DEFAULT_HIGHLIGHT_COLOR = DEFAULT_MARK_COLOR;
 export interface ViewerProps {
   /** The clip on screen, or null when the viewer is closed. */
   clip: Clip | null;
-  /** Every clip, in order, which is what prev and next walk. */
+  /** The clips prev and next walk: the list the viewer was opened from. */
   clips: Clip[];
   highlights: Highlight[];
   onHighlightsChange: (next: Highlight[]) => void;
@@ -62,7 +62,10 @@ const MUTED_KEY = 'vice-muted';
 
 function storedVolume(): number {
   try {
-    const raw = Number(localStorage.getItem(VOLUME_KEY));
+    // Nothing saved yet is full volume. Number(null) is 0, which opened the
+    // viewer silent for anyone who had never touched the slider.
+    const saved = localStorage.getItem(VOLUME_KEY);
+    const raw = saved === null || saved.trim() === '' ? NaN : Number(saved);
     return Number.isFinite(raw) && raw >= 0 && raw <= 1 ? raw : 1;
   } catch {
     return 1;

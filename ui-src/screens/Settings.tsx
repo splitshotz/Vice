@@ -4,6 +4,7 @@ import {api} from '../lib/api';
 import type {KeyOverlayState} from '../lib/types';
 import {formatLengthLong} from '../lib/format';
 import {availableLocales, currentLocale, setLocale, t, tNode} from '../lib/i18n';
+import {inputGroupFix} from '../lib/inputGroup';
 import {LOCALE_LABELS, type LocaleName} from '../locales';
 import {
   EFFECTS_MODES,
@@ -858,7 +859,7 @@ export function Settings() {
             note={
               status.hotkeys_available === false
                 ? {
-                    text: t('settings.hotkeysUnavailable'),
+                    text: t('settings.hotkeysUnavailable', {fix: inputGroupFix(status.platform)}),
                     tone: 'warning' as const,
                   }
                 : null
@@ -1037,6 +1038,21 @@ export function Settings() {
               label={t('settings.shareDiscordFile')}
               checked={draft.shareDiscordFile}
               onChange={shareDiscordFile => update({shareDiscordFile})}
+            />
+          </Row>
+
+          <Row
+            label={t('settings.discordMaxMb')}
+            help={t('settings.discordMaxMbHelp')}>
+            <Select
+              label={t('settings.discordMaxMb')}
+              value={draft.discordMaxMb}
+              onChange={discordMaxMb => update({discordMaxMb})}
+              options={[
+                ['20', t('settings.discordSizeFree')],
+                ['50', t('settings.discordSizeBasic')],
+                ['500', t('settings.discordSizeNitro')],
+              ]}
             />
           </Row>
         </Card>
@@ -1631,6 +1647,7 @@ function desktopSourceNote(
   draft: Draft,
   info: {sources: AudioSource[]; warning?: string | null},
 ): RowNote {
+  if (draft.audioTracks.length > 0) return {text: t('settings.desktopSourceUnused'), tone: 'warning'};
   const source = info.sources.find(s => s.id === draft.desktopSource);
   if (source && sourceKind(source) === 'input') {
     return {

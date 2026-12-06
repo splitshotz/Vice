@@ -41,14 +41,8 @@ def daemon_is_running(socket_file: Path, pid_file: Path) -> bool:
     except OSError as exc:
         log.warning("Cannot inspect daemon PID file %s: %s", pid_file, exc)
         return True
-    if pid > 0:
-        try:
-            os.kill(pid, 0)
-            return True
-        except ProcessLookupError:
-            pass
-        except PermissionError:
-            return True
+    if pid > 0 and _pid_alive(pid) and _is_vice_daemon(pid):
+        return True
 
     # A status timeout says nothing about ownership. A listening Unix socket
     # can accept connections while its daemon is busy finalizing a clip.
@@ -61,6 +55,29 @@ def daemon_is_running(socket_file: Path, pid_file: Path) -> bool:
         except OSError as exc:
             log.debug("Cannot rule out a daemon at %s: %s", socket_file, exc)
         return True
+
+
+def _pid_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _is_vice_daemon(pid: int) -> bool:
+    """Whether *pid* is running `vice start`. The pid file survives a reboot
+    when /tmp does, and the number then belongs to something else (#333)."""
+    try:
+        args = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        log.debug("Cannot read the command line of pid %s: %s", pid, exc)
+        return True
+    return b"start" in args and any(b"vice" in os.path.basename(arg) for arg in args)
 
 
 def claim_daemon_lock(socket_file: Path, timeout: float = 0.0):
@@ -101,7 +118,13 @@ def runtime_env_snapshot() -> dict[str, str]:
     return {key: os.environ.get(key, "") for key in RUNTIME_ENV_KEYS}
 
 
-def user_systemd_env_snapshot() -> dict[str, str]:
+# Where the session finds programs and their .desktop files. A service can
+# start before the compositor exports these, or be wrapped with its own
+# (Nix), and then xdg-open finds no file manager (#283).
+SESSION_SEARCH_PATH_KEYS = ("PATH", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS")
+
+
+def user_systemd_env_snapshot(keys: tuple[str, ...] | None = None) -> dict[str, str]:
     """Return relevant graphical-session vars exported by the user systemd manager."""
     if shutil.which("systemctl") is None:
         return {}
@@ -117,7 +140,7 @@ def user_systemd_env_snapshot() -> dict[str, str]:
         return {}
 
     values: dict[str, str] = {}
-    wanted = set(RUNTIME_ENV_KEYS) - {"HOME"}
+    wanted = set(keys) if keys else set(RUNTIME_ENV_KEYS) - {"HOME"}
     for line in out.splitlines():
         if "=" not in line:
             continue
@@ -139,6 +162,27 @@ def load_user_systemd_env() -> list[str]:
             os.environ[key] = value
             filled.append(key)
     return filled
+
+
+def session_launch_env() -> dict[str, str]:
+    """This process's environment for starting one of the user's own programs.
+
+    The session's search paths are added after ours, entry by entry, so
+    whatever already resolves here still resolves the same way.
+    """
+    env = dict(os.environ)
+    for key, value in user_systemd_env_snapshot(SESSION_SEARCH_PATH_KEYS).items():
+        if key not in SESSION_SEARCH_PATH_KEYS:
+            continue
+        have = [part for part in env.get(key, "").split(":") if part]
+        extra = [part for part in value.split(":") if part and part not in have]
+        if key != "PATH" and not have:
+            # Unset means the XDG defaults, which an explicit value replaces.
+            # The session's own value is the better answer than ours plus it.
+            env[key] = value
+        elif extra:
+            env[key] = ":".join(have + extra)
+    return env
 
 
 def has_display() -> bool:
