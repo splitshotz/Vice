@@ -4,6 +4,7 @@ import {api} from '../lib/api';
 import type {KeyOverlayState} from '../lib/types';
 import {formatLengthLong} from '../lib/format';
 import {availableLocales, currentLocale, setLocale, t, tNode} from '../lib/i18n';
+import {inputGroupFix} from '../lib/inputGroup';
 import {LOCALE_LABELS, type LocaleName} from '../locales';
 import {
   EFFECTS_MODES,
@@ -858,7 +859,7 @@ export function Settings() {
             note={
               status.hotkeys_available === false
                 ? {
-                    text: t('settings.hotkeysUnavailable'),
+                    text: t('settings.hotkeysUnavailable', {fix: inputGroupFix(status.platform)}),
                     tone: 'warning' as const,
                   }
                 : null

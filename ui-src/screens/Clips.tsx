@@ -11,6 +11,7 @@ import {ContextMenu} from '../components/ContextMenu';
 import {PlaylistModal, type PlaylistDraft} from '../components/PlaylistModal';
 import {Modal} from '../components/Modal';
 import {IconMore, IconWarning} from '../components/Icons';
+import {inputGroupFix} from '../lib/inputGroup';
 
 export function Clips() {
   const {state, dispatch, visibleClips, visibleImages, hotkey, notify, refreshPlaylists} =
@@ -105,7 +106,7 @@ export function Clips() {
           <IconWarning size={17} className="banner-icon" />
           <div className="banner-text">
             <strong>{t('clips.hotkeysUnavailableTitle')}</strong>
-            <span>{t('clips.hotkeysUnavailableBody', {hotkey})}</span>
+            <span>{t('clips.hotkeysUnavailableBody', {hotkey, fix: inputGroupFix(status.platform)})}</span>
           </div>
         </div>
       ) : null}

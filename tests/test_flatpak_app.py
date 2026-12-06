@@ -299,7 +299,8 @@ class PlatformInfoTests(unittest.TestCase):
             "run/host/os-release": 'ID=steamos\nVARIANT_ID=steamdeck\n',
         }, {**FLATPAK_ENV, "GAMESCOPE_WAYLAND_DISPLAY": "gamescope-0"})
         self.assertEqual(info, {"device": "steamdeck", "os_id": "steamos", "variant": "steamdeck",
-                                "immutable": True, "packaging": "flatpak", "session": "gamescope"})
+                                "immutable": True, "fedora_atomic": False,
+                                "packaging": "flatpak", "session": "gamescope"})
 
     def test_oled_deck(self) -> None:
         info = self._detect({"sys/class/dmi/id/board_vendor": "Valve",
@@ -307,18 +308,35 @@ class PlatformInfoTests(unittest.TestCase):
         self.assertEqual(info["device"], "steamdeck")
 
     def test_bazzite_and_fedora_atomic_are_immutable(self) -> None:
-        self.assertTrue(self._detect({"etc/os-release": "ID=bazzite\nID_LIKE=fedora\n"})["immutable"])
+        bazzite = self._detect({"etc/os-release": "ID=bazzite\nID_LIKE=fedora\n"})
+        self.assertTrue(bazzite["immutable"])
+        self.assertTrue(bazzite["fedora_atomic"])
         info = self._detect({"etc/os-release": "ID=fedora\nVARIANT_ID=kinoite\n",
                              "run/ostree-booted": ""})
         self.assertTrue(info["immutable"])
+        self.assertTrue(info["fedora_atomic"])
         self.assertEqual(info["variant"], "kinoite")
+
+    def test_fedora_atomic_is_recognised_from_inside_the_flatpak(self) -> None:
+        # The sandbox has no /run/ostree-booted, only the host's os-release.
+        for variant in ("silverblue", "kinoite", "cosmic-atomic"):
+            info = self._detect({"run/host/os-release": f"ID=fedora\nVARIANT_ID={variant}\n"},
+                                FLATPAK_ENV)
+            self.assertTrue(info["fedora_atomic"], variant)
+
+    def test_plain_fedora_and_steamos_take_the_usual_input_group_steps(self) -> None:
+        self.assertFalse(self._detect({"etc/os-release": "ID=fedora\nVARIANT_ID=workstation\n"})
+                         ["fedora_atomic"])
+        self.assertFalse(self._detect({"etc/os-release": "ID=steamos\nID_LIKE=arch\n"})
+                         ["fedora_atomic"])
 
     def test_arch_desktop(self) -> None:
         info = self._detect({"etc/os-release": 'ID=arch\n',
                              "sys/class/dmi/id/board_vendor": "ASUSTeK"},
                             {"XDG_CURRENT_DESKTOP": "Hyprland"}, packaging=lambda: "aur")
         self.assertEqual(info, {"device": "desktop", "os_id": "arch", "variant": "",
-                                "immutable": False, "packaging": "aur", "session": "Hyprland"})
+                                "immutable": False, "fedora_atomic": False,
+                                "packaging": "aur", "session": "Hyprland"})
 
 
 class FlatpakDaemonTests(unittest.TestCase):
