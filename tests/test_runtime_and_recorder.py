@@ -1114,6 +1114,7 @@ class RecorderStabilizationTests(unittest.IsolatedAsyncioTestCase):
         wait_mock.assert_awaited_once()
         self.assertIsNotNone(saved)
         self.assertEqual(saved.name, "Vice_Clip_1.mp4")
+        self.assertFalse(recorder._reserved_output_paths)
 
     async def test_gsr_save_clip_ignores_files_that_predate_the_trigger(self) -> None:
         # Regression: a session recording (or any file) that appeared after
@@ -1157,6 +1158,137 @@ class RecorderStabilizationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(saved.read_bytes(), b"new replay")
             self.assertTrue(session.exists())
             self.assertEqual(stray.read_bytes(), b"older clip")
+
+    async def test_gsr_save_clip_does_not_claim_a_completed_custom_named_session(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp)
+            recorder = GSRRecorder(
+                Config(
+                    output=OutputConfig(
+                        directory=str(out_dir),
+                        clip_name_template="recording_$n",
+                    ),
+                    recording=RecordingConfig(clip_duration=30),
+                )
+            )
+            recorder._proc = mock.Mock(pid=1234, returncode=None)
+            session = out_dir / "recording_1.mp4"
+            replay = out_dir / "Replay_2026-06-10_12-00-00.mp4"
+            recorder._session_path = session
+            recorder._session_paths.add(session)
+
+            def _flush(_proc, _target, _signal) -> None:
+                # The replay appears first; the session finishes while Vice is
+                # waiting for the replay and is therefore the newest new file.
+                replay.write_bytes(b"replay recording")
+                os.utime(replay, (1000, 1000))
+                session.write_bytes(b"session recording")
+                os.utime(session, (2000, 2000))
+                recorder._session_path = None
+
+            async def _trim(path: Path, _seconds: int) -> Path:
+                return path
+
+            with mock.patch("vice.recorder._recorder_pid", new=mock.AsyncMock(return_value=1234)):
+                with mock.patch("vice.recorder._kill_recorder", side_effect=_flush):
+                    with mock.patch(
+                        "vice.recorder._wait_for_finalized_clip",
+                        new=mock.AsyncMock(return_value=True),
+                    ):
+                        with mock.patch("vice.recorder._trim_to_last_n_seconds", new=_trim):
+                            with mock.patch("vice.recorder._apply_volume_mix", new=mock.AsyncMock()):
+                                with mock.patch("vice.recorder._apply_track_volumes", new=mock.AsyncMock()):
+                                    saved = await recorder.save_clip()
+
+            self.assertEqual(session.read_bytes(), b"session recording")
+            self.assertEqual(saved.name, "recording_2.mp4")
+            self.assertEqual(saved.read_bytes(), b"replay recording")
+            self.assertIn(session, recorder._session_paths)
+            self.assertFalse(recorder._reserved_output_paths)
+
+    async def test_segment_timeout_stops_encoder_before_releasing_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp)
+            segment = out_dir / "segment.mp4"
+            segment.write_bytes(b"segment")
+            recorder = SegmentRecorder(
+                Config(output=OutputConfig(directory=str(out_dir))),
+                use_wf_recorder=False,
+            )
+            recorder._segments = [(time.time() - 10, segment)]
+            proc = mock.Mock(pid=4321, returncode=None)
+            proc.communicate = mock.AsyncMock(side_effect=asyncio.TimeoutError)
+            proc.terminate = mock.Mock()
+            proc.kill = mock.Mock()
+            proc.stderr = mock.Mock()
+            proc.stderr.read = mock.AsyncMock(return_value=b"")
+
+            async def _wait() -> int:
+                proc.returncode = -signal.SIGTERM
+                return proc.returncode
+
+            proc.wait = mock.AsyncMock(side_effect=_wait)
+            with mock.patch(
+                "vice.recorder.asyncio.create_subprocess_exec",
+                new=mock.AsyncMock(return_value=proc),
+            ):
+                saved = await recorder.save_clip(5)
+
+            self.assertIsNone(saved)
+            proc.terminate.assert_called_once_with()
+            proc.wait.assert_awaited_once()
+            self.assertFalse(recorder._reserved_output_paths)
+
+    async def test_segment_keeps_path_reserved_if_timed_out_encoder_cannot_be_stopped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp)
+            segment = out_dir / "segment.mp4"
+            segment.write_bytes(b"segment")
+            recorder = SegmentRecorder(
+                Config(output=OutputConfig(directory=str(out_dir))),
+                use_wf_recorder=False,
+            )
+            recorder._segments = [(time.time() - 10, segment)]
+            proc = mock.Mock(pid=4322, returncode=None)
+            proc.communicate = mock.AsyncMock(side_effect=asyncio.TimeoutError)
+            proc.terminate = mock.Mock()
+            proc.kill = mock.Mock()
+            proc.stderr = None
+            proc.wait = mock.AsyncMock(side_effect=asyncio.TimeoutError)
+
+            with mock.patch(
+                "vice.recorder.asyncio.create_subprocess_exec",
+                new=mock.AsyncMock(return_value=proc),
+            ):
+                saved = await recorder.save_clip(5)
+
+            self.assertIsNone(saved)
+            proc.terminate.assert_called_once_with()
+            proc.kill.assert_called_once_with()
+            proc.wait.assert_awaited()
+            self.assertEqual(recorder._reserved_output_paths, {out_dir / "Vice_Clip_1.mp4"})
+
+    async def test_segment_save_clip_releases_its_path_after_encoder_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp)
+            segment = out_dir / "segment.mp4"
+            segment.write_bytes(b"segment")
+            recorder = SegmentRecorder(
+                Config(output=OutputConfig(directory=str(out_dir))),
+                use_wf_recorder=False,
+            )
+            recorder._segments = [(time.time() - 10, segment)]
+            proc = mock.Mock(returncode=1)
+            proc.communicate = mock.AsyncMock(return_value=(b"", b"encode failed"))
+
+            with mock.patch(
+                "vice.recorder.asyncio.create_subprocess_exec",
+                new=mock.AsyncMock(return_value=proc),
+            ):
+                saved = await recorder.save_clip(5)
+
+            self.assertIsNone(saved)
+            self.assertFalse(recorder._reserved_output_paths)
 
     def test_gsr_replay_candidates_excludes_vice_artifacts(self) -> None:
         from vice.recorder import _gsr_replay_candidates
@@ -2315,6 +2447,81 @@ class RecorderSessionTests(unittest.IsolatedAsyncioTestCase):
                         path = await recorder.start_session()
 
         self.assertIsNone(path)
+
+    async def test_session_path_is_reserved_before_spawn_and_retained_after_stop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            recorder = GSRRecorder(
+                Config(output=OutputConfig(directory=tmp)),
+            )
+            proc = mock.Mock(returncode=None, stderr=None)
+            proc.wait = mock.AsyncMock(side_effect=asyncio.TimeoutError)
+
+            async def _spawn(command, _stderr):
+                path = Path(command[-1])
+                self.assertEqual(recorder._session_path, path)
+                self.assertIn(path, recorder._reserved_output_paths)
+                self.assertIn(path, recorder._session_paths)
+                return proc
+
+            with mock.patch.object(
+                recorder, "_build_session_cmd", side_effect=lambda path: ["ffmpeg", str(path)],
+            ):
+                with mock.patch(
+                    "vice.recorder._spawn_capture", new=mock.AsyncMock(side_effect=_spawn),
+                ):
+                    path = await recorder.start_session()
+
+            self.assertIsNotNone(path)
+            path.write_bytes(b"session")
+            with mock.patch("vice.recorder._terminate_session_capture", new=mock.AsyncMock()):
+                with mock.patch("vice.recorder._read_stream_text", new=mock.AsyncMock(return_value="")):
+                    stopped = await recorder.stop_session()
+
+            self.assertEqual(stopped, path)
+            self.assertNotIn(path, recorder._reserved_output_paths)
+            self.assertIn(path, recorder._session_paths)
+
+    async def test_cancelled_session_stop_releases_path_after_capture_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            recorder = GSRRecorder(Config(output=OutputConfig(directory=tmp)))
+            path = Path(tmp) / "session.mp4"
+            path.write_bytes(b"session")
+            proc = mock.Mock(returncode=None, stderr=None)
+            recorder._session_active = True
+            recorder._session_proc = proc
+            recorder._session_path = path
+            recorder._session_paths.add(path)
+            recorder._reserved_output_paths.add(path)
+
+            with mock.patch(
+                "vice.recorder._terminate_session_capture",
+                new=mock.AsyncMock(side_effect=asyncio.CancelledError),
+            ):
+                with self.assertRaises(asyncio.CancelledError):
+                    await recorder.stop_session()
+
+            self.assertNotIn(path, recorder._reserved_output_paths)
+            self.assertIn(path, recorder._session_paths)
+            self.assertIsNone(recorder._session_path)
+
+    async def test_failed_session_start_releases_its_reserved_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            recorder = GSRRecorder(
+                Config(output=OutputConfig(directory=tmp)),
+            )
+            with mock.patch.object(
+                recorder, "_build_session_cmd", side_effect=lambda path: ["ffmpeg", str(path)],
+            ):
+                with mock.patch(
+                    "vice.recorder._spawn_capture",
+                    new=mock.AsyncMock(side_effect=OSError("spawn failed")),
+                ):
+                    path = await recorder.start_session()
+
+            self.assertIsNone(path)
+            self.assertFalse(recorder._reserved_output_paths)
+            self.assertFalse(recorder._session_paths)
+            self.assertIsNone(recorder._session_path)
 
     async def test_gsr_runs_in_its_own_process_group(self) -> None:
         recorder = GSRRecorder(
@@ -3526,6 +3733,52 @@ class ClipNameTemplateTests(unittest.TestCase):
             path = _next_templated_path(out, "clip_$n_$date", "mp4", None, datetime(2026, 10, 11, 9, 0))
 
             self.assertEqual(path.name, "clip_1_2026-10-11.mp4")
+
+    def test_clip_and_session_allocations_reserve_numbered_and_timestamp_names(self) -> None:
+        from vice.recorder import _next_clip_path, _next_session_path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            reserved: set[Path] = set()
+
+            session = _next_session_path(
+                out, ext="mkv", template="recording_$n", reserved_paths=reserved,
+            )
+            clip = _next_clip_path(
+                out, template="recording_$n", reserved_paths=reserved,
+            )
+            self.assertEqual((session.name, clip.name), ("recording_1.mkv", "recording_2.mp4"))
+
+            with mock.patch("vice.recorder.datetime") as clock:
+                clock.now.return_value = self.NOW
+                timestamp_session = _next_session_path(
+                    out, template="clip_$date_$time", reserved_paths=reserved,
+                )
+                timestamp_clip = _next_clip_path(
+                    out, template="clip_$date_$time", reserved_paths=reserved,
+                )
+            self.assertEqual(timestamp_session.name, "clip_2026-07-19_1600.mp4")
+            self.assertEqual(timestamp_clip.name, "clip_2026-07-19_1600_2.mp4")
+
+            default_clip = _next_clip_path(out, reserved_paths=reserved)
+            next_default_clip = _next_clip_path(out, reserved_paths=reserved)
+            self.assertEqual(
+                (default_clip.name, next_default_clip.name),
+                ("Vice_Clip_1.mp4", "Vice_Clip_2.mp4"),
+            )
+            default_session = _next_session_path(out, reserved_paths=reserved)
+            next_default_session = _next_session_path(out, reserved_paths=reserved)
+            self.assertEqual(
+                (default_session.name, next_default_session.name),
+                ("Vice_Session_1.mp4", "Vice_Session_2.mp4"),
+            )
+            self.assertEqual(
+                reserved,
+                {
+                    session, clip, timestamp_session, timestamp_clip,
+                    default_clip, next_default_clip, default_session, next_default_session,
+                },
+            )
 
     def test_template_without_number_never_overwrites(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
