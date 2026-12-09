@@ -85,6 +85,8 @@ export interface Status {
   recording: boolean;
   backend: string;
   session_active: boolean;
+  /** Seconds the active session has been recording, from the daemon. */
+  session_elapsed?: number;
   hotkeys_available: boolean;
   /** False while the recorder is down, paired with recorder_error (#156). */
   ready: boolean;
@@ -126,6 +128,8 @@ export interface PlatformInfo {
   os_id: string;
   variant: string;
   immutable: boolean;
+  /** Fedora Atomic, where the input group needs copying into /etc/group. */
+  fedora_atomic?: boolean;
   packaging: 'flatpak' | 'aur' | 'script' | 'nix' | 'unknown';
   /** "gamescope" in Steam Deck Game Mode, else the desktop's name. */
   session: string;

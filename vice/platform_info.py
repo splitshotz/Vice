@@ -51,8 +51,12 @@ def _device() -> str:
     return "desktop"
 
 
-def _immutable(os_id: str, like: str) -> bool:
+def _immutable(os_id: str, like: str, variant: str) -> bool:
     if os_id in _IMMUTABLE_IDS or any(part in _IMMUTABLE_IDS for part in like.split()):
+        return True
+    # Fedora Atomic names its desktops in VARIANT_ID. The Flatpak cannot see
+    # /run/ostree-booted, so this is how it recognises them.
+    if variant in _IMMUTABLE_IDS or variant.endswith("-atomic"):
         return True
     # rpm-ostree and other ostree systems mark themselves with this file.
     return (_ROOT / "run/ostree-booted").exists()
@@ -68,11 +72,18 @@ def _session() -> str:
 
 @lru_cache(maxsize=1)
 def detect_platform(packaging: Optional[Callable[[], str]] = None) -> dict:
-    """device (steamdeck or desktop), os_id, variant, immutable, packaging
-    (flatpak, aur, script, nix or unknown) and session (gamescope in Steam
-    Deck Game Mode, else the desktop name)."""
+    """device (steamdeck or desktop), os_id, variant, immutable,
+    fedora_atomic, packaging (flatpak, aur, script, nix or unknown) and
+    session (gamescope in Steam Deck Game Mode, else the desktop name).
+
+    fedora_atomic matters for the input group: there it lives in
+    /usr/lib/group, and usermod -aG input does nothing until it is copied to
+    /etc/group."""
     release = _os_release()
     os_id = release.get("ID", "").lower()
+    like = release.get("ID_LIKE", "").lower()
+    variant = release.get("VARIANT_ID", "").lower()
+    immutable = _immutable(os_id, like, variant)
     if in_vice_flatpak():
         method = "flatpak"
     elif packaging is not None:
@@ -82,8 +93,9 @@ def detect_platform(packaging: Optional[Callable[[], str]] = None) -> dict:
     return {
         "device": _device(),
         "os_id": os_id,
-        "variant": release.get("VARIANT_ID", "").lower(),
-        "immutable": _immutable(os_id, release.get("ID_LIKE", "").lower()),
+        "variant": variant,
+        "immutable": immutable,
+        "fedora_atomic": immutable and "fedora" in (os_id, *like.split()),
         "packaging": method,
         "session": _session(),
     }

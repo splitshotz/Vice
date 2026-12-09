@@ -31,7 +31,7 @@ const DEFAULT_HIGHLIGHT_COLOR = DEFAULT_MARK_COLOR;
 export interface ViewerProps {
   /** The clip on screen, or null when the viewer is closed. */
   clip: Clip | null;
-  /** Every clip, in order, which is what prev and next walk. */
+  /** The clips prev and next walk: the list the viewer was opened from. */
   clips: Clip[];
   highlights: Highlight[];
   onHighlightsChange: (next: Highlight[]) => void;

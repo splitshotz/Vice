@@ -54,7 +54,7 @@ const viceBase = defineTheme({
 // keeps that contrast relationship intact, which is why on-accent text stays
 // #171717 rather than flipping to white.
 function accentTheme(name: string, a: AccentRamp) {
-  return defineTheme({
+  return resolveToDark(defineTheme({
     name: `vice-${name}`,
     extends: viceBase,
     tokens: {
@@ -111,7 +111,39 @@ function accentTheme(name: string, a: AccentRamp) {
       },
       link: {base: {color: a.base}},
     },
-  });
+  }));
+}
+
+const LIGHT_DARK = 'light-dark(';
+
+/** The second argument of each light-dark() in *value*, or *value* unchanged. */
+export function darkSide(value: string): string {
+  let out = value;
+  for (let start = out.indexOf(LIGHT_DARK); start !== -1; start = out.indexOf(LIGHT_DARK)) {
+    let depth = 0;
+    let comma = -1;
+    let end = -1;
+    for (let i = start + LIGHT_DARK.length; i < out.length && end === -1; i++) {
+      const ch = out[i];
+      if (ch === '(') depth++;
+      else if (ch === ')' && depth > 0) depth--;
+      else if (ch === ')') end = i;
+      else if (ch === ',' && depth === 0 && comma === -1) comma = i;
+    }
+    if (comma === -1 || end === -1) return out;
+    out = out.slice(0, start) + out.slice(comma + 1, end).trim() + out.slice(end + 1);
+  }
+  return out;
+}
+
+/**
+ * Vice only renders dark, so every light-dark() token is settled on its dark
+ * side up front. Chromium before 123 has no light-dark(), and there each such
+ * colour came out transparent: Debian 13's QtWebEngine 6.8 is one (#324).
+ */
+function resolveToDark<T extends {tokens: Record<string, string>}>(theme: T): T {
+  for (const [key, value] of Object.entries(theme.tokens)) theme.tokens[key] = darkSide(value);
+  return theme;
 }
 
 /**
