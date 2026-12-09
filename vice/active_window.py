@@ -185,12 +185,12 @@ def _scan_hyprland_game_windows() -> WindowScan | None:
         pid = client.get("pid")
         cls = client.get("class") or client.get("initialClass") or ""
         if (not isinstance(address, str) or not address or type(pid) is not int
-                or not isinstance(cls, str)):
+                or pid < 0 or not isinstance(cls, str)):
             return None
         windows.append({
             "window_id": address,
             "class": cls,
-            "pid": max(0, pid),
+            "pid": pid,
             "process": _process_comm_for_pid(pid),
         })
 

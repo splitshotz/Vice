@@ -60,6 +60,27 @@ class HyprlandWindowScanTests(unittest.TestCase):
                 self.assertEqual(aw.auto_start_scan_supported(), available)
                 which.assert_called_once_with("hyprctl")
 
+    def test_detects_hyprland_adapter_from_session_environment(self):
+        with mock.patch.object(aw, "_ADAPTER", None), \
+             mock.patch.dict(os.environ, {"HYPRLAND_INSTANCE_SIGNATURE": "test"}), \
+             mock.patch.object(aw, "host_which", return_value=True) as which, \
+             mock.patch.object(aw, "_run_scan_command", return_value="[]") as run:
+            self.assertTrue(aw.auto_start_scan_supported())
+            self.assertEqual(aw.scan_game_windows(), aw.WindowScan([], None))
+
+        which.assert_called_once_with("hyprctl")
+        run.assert_called_once_with(["hyprctl", "clients", "-j"])
+
+    def test_negative_pid_is_rejected_while_zero_remains_valid(self):
+        client = {"address": "0xaa", "pid": -1, "class": "game"}
+        with mock.patch.object(
+            aw, "_run_scan_command", return_value=json.dumps([client]),
+        ) as run, mock.patch.object(aw, "_read_proc_comm") as read_proc:
+            self.assertIsNone(aw.scan_game_windows())
+
+        run.assert_called_once_with(["hyprctl", "clients", "-j"])
+        read_proc.assert_not_called()
+
 
 class KdeWindowScanTests(unittest.TestCase):
     def setUp(self):
