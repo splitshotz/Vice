@@ -302,3 +302,40 @@ class ListAvailableKeysTests(unittest.TestCase):
         keys = list_available_keys()
         self.assertIn("KEY_F9", keys)
         self.assertEqual(keys, sorted(set(keys)))
+
+
+class MouseButtonTests(unittest.IsolatedAsyncioTestCase):
+    """The key overlay's mouse row (#258): mice are read only when asked."""
+
+    async def _run(self, watch: bool) -> tuple[list, list]:
+        mouse = _FakeDevice("/dev/input/event20", events=[
+            InputEvent(0, 0, ecodes.EV_KEY, ecodes.BTN_LEFT, 1),
+            InputEvent(0, 0, ecodes.EV_KEY, ecodes.BTN_LEFT, 0),
+        ])
+        seen: list = []
+        opened: list = []
+        listener = HotkeyListener()
+        listener.key_observer = lambda name, down: seen.append((name, down))
+        listener.set_watch_mice(watch)
+
+        def _fake_mice(skip_paths=None):
+            opened.append(mouse.path)
+            return [] if mouse.path in (skip_paths or set()) else [mouse]
+
+        with mock.patch("vice.hotkey._find_keyboards", return_value=[]), \
+                mock.patch("vice.hotkey._find_mice", side_effect=_fake_mice):
+            await listener.start()
+            for _ in range(20):
+                await asyncio.sleep(0.01)
+            await listener.stop()
+        return seen, opened
+
+    async def test_mice_are_not_opened_by_default(self) -> None:
+        seen, opened = await self._run(False)
+        self.assertEqual((seen, opened), ([], []))
+
+    async def test_buttons_reach_the_observer_when_watched(self) -> None:
+        seen, opened = await self._run(True)
+        self.assertIn(("BTN_LEFT", True), seen)
+        self.assertIn(("BTN_LEFT", False), seen)
+        self.assertTrue(opened)
