@@ -10,7 +10,7 @@ import {
 } from 'react';
 
 import {api} from '../lib/api';
-import {copyShareLink, shareButtonLabel, shareClip as runShare} from '../lib/share';
+import {copiedFileDetail, copyShareLink, shareButtonLabel, shareClip as runShare} from '../lib/share';
 import {clipTitle, type Clip, type Highlight} from '../lib/types';
 import {Modal} from '../components/Modal';
 import {ShareModal} from '../components/ShareModal';
@@ -158,9 +158,10 @@ export function PlaybackProvider({children}: {children: ReactNode}) {
   );
 
   const discordFile = Boolean(state.config?.sharing?.share_discord_file);
+  const closeToTray = state.config?.ui?.close_to_tray === true;
   const share = useCallback(
-    (clip: Clip) => void runShare(clip, discordFile, notify, setManualCopy),
-    [discordFile, notify],
+    (clip: Clip) => void runShare(clip, discordFile, notify, setManualCopy, closeToTray),
+    [closeToTray, discordFile, notify],
   );
   const shareMenu = useCallback((clip: Clip) => setShareSlug(clip.slug), []);
 
@@ -173,9 +174,11 @@ export function PlaybackProvider({children}: {children: ReactNode}) {
     (clip: Clip) =>
       void api
         .copyClipFile(clip.slug, {discord: true})
-        .then(() => say(t('card.discordCopied'), t('card.discordCopiedDetail')))
+        .then(copy =>
+          say(t('card.discordCopied'), copiedFileDetail(t('card.discordCopiedDetail'), copy, closeToTray)),
+        )
         .catch(fail(t('card.errCopyVideo'))),
-    [fail, say],
+    [closeToTray, fail, say],
   );
 
   const newShareLink = useCallback(

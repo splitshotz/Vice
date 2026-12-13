@@ -44,6 +44,21 @@ export async function copyShareLink(
 }
 
 /**
+ * The toast detail for a copied clip file. When the window owns the copy and
+ * closing the window quits it (Close to tray is off), closing the window
+ * clears the clipboard, just as quitting a file manager does, so say so.
+ */
+export function copiedFileDetail(
+  detail: string | undefined,
+  copy: {heldByWindow: boolean},
+  closeToTray: boolean,
+): string | undefined {
+  if (!copy.heldByWindow || closeToTray) return detail;
+  const note = t('card.copyClearedOnClose');
+  return detail ? `${detail} ${note}` : note;
+}
+
+/**
  * What the Share button does. By default it copies the link; with
  * `sharing.share_discord_file` it copies a Discord-sized copy of the clip,
  * which can take a while the first time because it has to be encoded.
@@ -53,6 +68,7 @@ export async function shareClip(
   discordFile: boolean,
   notify: (event: Omit<StatusEvent, 'id'>) => void,
   onManualCopy: (url: string) => void,
+  closeToTray = false,
 ): Promise<void> {
   if (!discordFile) {
     await copyShareLink(clip, notify, onManualCopy);
@@ -60,13 +76,14 @@ export async function shareClip(
   }
   notify({kind: 'info', title: t('card.discordPreparing'), tone: 'neutral', holdMs: 2500});
   try {
-    await api.copyClipFile(clip.slug, {discord: true});
+    const copy = await api.copyClipFile(clip.slug, {discord: true});
+    const detail = copiedFileDetail(t('card.discordCopiedDetail'), copy, closeToTray);
     notify({
       kind: 'info',
       title: t('card.discordCopied'),
-      detail: t('card.discordCopiedDetail'),
+      detail,
       tone: 'accent',
-      holdMs: 4000,
+      holdMs: detail === t('card.discordCopiedDetail') ? 4000 : 7000,
     });
   } catch (err) {
     notify({
