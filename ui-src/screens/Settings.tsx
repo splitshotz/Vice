@@ -36,6 +36,12 @@ import {useAccentChoice} from '../lib/accentChoice';
 import {customAccent as deriveCustom} from '../theme/viceTheme';
 import {AudioTracks, type AudioSource} from '../components/settings/AudioTracks';
 import {KeyPicker} from '../components/settings/KeyPicker';
+import {effectiveLook, panelReadsText, presetPanel} from '../lib/keyLayout';
+import {KeyLookEditor} from '../components/settings/KeyLookEditor';
+import {KeyPresets} from '../components/settings/KeyPresets';
+
+/** How long Settings' overlay preview stays up unless stopped sooner. */
+const PREVIEW_SECONDS = 30;
 import {SoundPackPicker} from '../components/settings/SoundPackPicker';
 import {KeyCapture} from '../components/settings/KeyCapture';
 import {
@@ -74,6 +80,15 @@ export function Settings() {
   const {choose, chooseCustom, chooseMatugen, seed} = useAccentChoice();
   const matugenColors = state.matugen;
   const [picking, setPicking] = useState(false);
+  // Settings' overlay preview, which the daemon ends by itself after a while.
+  const [previewing, setPreviewing] = useState(false);
+  const previewEnds = useRef(0);
+  useEffect(() => {
+    if (!previewing) return;
+    previewEnds.current = Date.now() + PREVIEW_SECONDS * 1000;
+    const timer = window.setTimeout(() => setPreviewing(false), PREVIEW_SECONDS * 1000);
+    return () => window.clearTimeout(timer);
+  }, [previewing]);
   const customBase = seed ? deriveCustom(seed).ramp.base : null;
   const {config, accent, status} = state;
 
@@ -201,6 +216,15 @@ export function Settings() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
+  // The preview draws Settings' overlay as it stands, saved or not, so a
+  // change shows on screen before Save; Discard brings the saved one back.
+  const overlayDraft = draft ? JSON.stringify(patchFromDraft(draft).overlay ?? {}) : '';
+  useEffect(() => {
+    if (!previewing || !overlayDraft) return;
+    const left = Math.max(1, (previewEnds.current - Date.now()) / 1000);
+    void api.previewKeyOverlay(true, left, JSON.parse(overlayDraft)).catch(() => undefined);
+  }, [previewing, overlayDraft]);
+
   if (!draft) {
     return (
       <div className="settings">
@@ -208,6 +232,10 @@ export function Settings() {
       </div>
     );
   }
+
+  // The user's own key preset when one is picked, and the panel it draws.
+  const ownPreset = draft.keyOverlayPresets.find(p => p.name === draft.keyOverlayPreset) ?? null;
+  const keyPanel = presetPanel(draft.keyOverlayPreset, draft.keyOverlayPresets, draft.keyOverlayMouse);
 
   const fail = (title: string, err: unknown) =>
     notify({
@@ -1175,6 +1203,20 @@ export function Settings() {
                 }}>
                 {status.key_overlay?.moving ? t('settings.overlayDoneMoving') : t('settings.overlayMove')}
               </button>
+              <button
+                type="button"
+                className={previewing ? 'btn btn-sm' : 'btn btn-quiet btn-sm'}
+                title={t('settings.overlayPreviewHelp')}
+                onClick={() => {
+                  const on = !previewing;
+                  setPreviewing(on);
+                  void api.previewKeyOverlay(on, PREVIEW_SECONDS, patchFromDraft(draft).overlay).catch(err => {
+                    setPreviewing(false);
+                    fail(t('settings.errSaveOverlay'), err);
+                  });
+                }}>
+                {previewing ? t('settings.overlayPreviewStop') : t('settings.overlayPreview')}
+              </button>
             </div>
           </Row>
 
@@ -1189,6 +1231,39 @@ export function Settings() {
               format={v => `${v}%`}
             />
           </Row>
+
+          <KeyLookEditor
+            look={effectiveLook(draft.keyOverlayLook, draft.keyOverlayPresets, draft.keyOverlayPreset)}
+            ownPresetName={ownPreset ? ownPreset.name : null}
+            presetHasLook={Boolean(ownPreset?.look)}
+            onTogglePresetLook={on => {
+              if (!ownPreset) return;
+              const keyOverlayPresets = draft.keyOverlayPresets.map(p => {
+                if (p !== ownPreset) return p;
+                // Starts as a copy of the overlay's look, then goes its own way.
+                if (on) return {...p, look: {...draft.keyOverlayLook}};
+                const {look: _dropped, ...rest} = p;
+                return rest;
+              });
+              update({keyOverlayPresets});
+            }}
+            onChange={overrides => {
+              if (ownPreset?.look) {
+                // The preset's look replaces the overlay's whole.
+                const keyOverlayPresets = draft.keyOverlayPresets.map(p =>
+                  p === ownPreset ? {...p, look: overrides} : p,
+                );
+                update({keyOverlayPresets});
+                return;
+              }
+              update({keyOverlayLook: overrides});
+            }}
+            monitor={draft.keyOverlayMonitor}
+            monitors={status.key_overlay?.monitors ?? []}
+            onMonitor={keyOverlayMonitor => {
+              update({keyOverlayMonitor});
+            }}
+          />
 
           <Row label={t('settings.keyOverlayKey')} help={t('settings.keyOverlayKeyHelp')}>
             <div className="key-pair">
@@ -1239,10 +1314,64 @@ export function Settings() {
             />
           </Row>
 
-          <Row label={t('settings.keyOverlayKeys')} stack help={t('settings.keyOverlayKeysHelp')}>
+          <Row label={t('settings.keyPreset')} stack help={t('settings.keyPresetHelp')}>
+            <KeyPresets
+              preset={draft.keyOverlayPreset}
+              presets={draft.keyOverlayPresets}
+              mouse={draft.keyOverlayMouse}
+              onUnsupported={() =>
+                notify({kind: 'error', title: t('settings.keyUnsupported'), tone: 'error', holdMs: 4000})
+              }
+              onChange={(keyOverlayPreset, keyOverlayPresets) => {
+                update({keyOverlayPreset, keyOverlayPresets});
+              }}
+            />
+          </Row>
+
+          <Row label={t('settings.keyOverlayMouse')} help={t('settings.keyOverlayMouseHelp')}>
+            <Toggle
+              label={t('settings.keyOverlayMouse')}
+              checked={draft.keyOverlayMouse}
+              onChange={keyOverlayMouse => {
+                update({keyOverlayMouse});
+              }}
+            />
+          </Row>
+
+          <Row
+            label={t('settings.keyOverlayKeys')}
+            stack
+            help={t(ownPreset ? 'settings.keyPresetKeysHelp' : 'settings.keyOverlayKeysHelp')}
+            note={
+              panelReadsText(keyPanel) && !draft.keyOverlayGameOnly
+                ? {text: t('settings.keyPresetPrivacy'), tone: 'warning'}
+                : null
+            }>
             <KeyPicker
-              hidden={draft.keyOverlayHidden}
+              hidden={
+                // A preset of your own is its own list of keys; only the mouse
+                // row, which is not part of it, is switched key by key.
+                ownPreset ? draft.keyOverlayHidden.filter(k => k.startsWith('MOUSE_')) : draft.keyOverlayHidden
+              }
               layout={draft.keyOverlayLayout}
+              keySet={keyPanel}
+              onRemove={
+                ownPreset
+                  ? id => {
+                      if (id.startsWith('MOUSE_')) {
+                        const keyOverlayHidden = draft.keyOverlayHidden.includes(id)
+                          ? draft.keyOverlayHidden.filter(k => k !== id)
+                          : [...draft.keyOverlayHidden, id];
+                        update({keyOverlayHidden});
+                        return;
+                      }
+                      const keyOverlayPresets = draft.keyOverlayPresets.map(p =>
+                        p === ownPreset ? {...p, keys: p.keys.filter(k => k !== id)} : p,
+                      );
+                      update({keyOverlayPresets});
+                    }
+                  : undefined
+              }
               onChange={keyOverlayHidden => {
                 update({keyOverlayHidden});
                 void persistNow({overlay: {keys_hidden: keyOverlayHidden}}, () => undefined, t('settings.errSaveOverlay'));
@@ -1255,6 +1384,14 @@ export function Settings() {
               label={t('settings.keyOverlayInClips')}
               checked={draft.keyOverlayInClips}
               onChange={keyOverlayInClips => update({keyOverlayInClips})}
+            />
+          </Row>
+
+          <Row label={t('settings.keyOverlayGameOnly')} help={t('settings.keyOverlayGameOnlyHelp')}>
+            <Toggle
+              label={t('settings.keyOverlayGameOnly')}
+              checked={draft.keyOverlayGameOnly}
+              onChange={keyOverlayGameOnly => update({keyOverlayGameOnly})}
             />
           </Row>
         </Card>
