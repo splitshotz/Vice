@@ -1541,6 +1541,31 @@ class RecorderAudioCommandTests(unittest.TestCase):
         self.assertEqual([d["id"] for d in info["displays"]], ["DP-1", "HDMI-A-1"])
         self.assertEqual(info["displays"][0]["label"], "DP-1 (2560x1440)")
 
+    def test_saved_monitor_is_kept_when_the_monitor_list_comes_back_empty(self) -> None:
+        # At login gpu-screen-recorder can list no monitors yet. Falling back
+        # to "screen" then recorded whichever monitor came first (#336).
+        rc = config_mod.Config().recording
+        rc.display = "DP-1"
+        for backend, target in (("gsr", recorder_mod._gsr_capture_target),
+                                ("wf-recorder", recorder_mod._wf_capture_target)):
+            with self.subTest(backend=backend), \
+                 mock.patch("vice.recorder._display_options", return_value=[]):
+                self.assertEqual(target(rc), "DP-1")
+
+    def test_a_listed_set_of_monitors_without_the_saved_one_still_falls_back(self) -> None:
+        rc = config_mod.Config().recording
+        rc.display = "DP-9"
+        listed = [{"id": "DP-1", "label": "DP-1"}, {"id": "HDMI-A-1", "label": "HDMI-A-1"}]
+        with mock.patch("vice.recorder._display_options", return_value=listed):
+            self.assertEqual(recorder_mod._gsr_capture_target(rc), "screen")
+            self.assertIsNone(recorder_mod._wf_capture_target(rc))
+
+    def test_ffmpeg_needs_the_listing_for_geometry(self) -> None:
+        rc = config_mod.Config().recording
+        rc.display = "DP-1"
+        with mock.patch("vice.recorder._display_options", return_value=[]):
+            self.assertIsNone(recorder_mod._resolve_display_option(rc, "ffmpeg"))
+
     def test_list_display_options_parses_quoted_gsr_monitors(self) -> None:
         gsr_out = "\n".join(
             [
