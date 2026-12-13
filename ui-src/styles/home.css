@@ -1,31 +1,68 @@
 /* Home, the clip card, tiles and the shared modal. */
 
-.home {
+.home,
+.home-reels,
+.home-library {
   display: flex;
   flex-direction: column;
-  gap: var(--spacing-6);
-  max-width: 1180px;
+  gap: var(--spacing-5);
+  min-width: 0;
+}
+
+.home {
+  width: 100%;
+  max-width: 3200px;
+  margin-inline: auto;
+  padding-bottom: var(--spacing-6);
+}
+
+.home-hero,
+.home-hero > div {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-5);
+}
+
+.home-hero {
+  justify-content: space-between;
 }
 
 .home-hero h1 {
-  margin: 0 0 var(--spacing-2);
-  font-size: var(--text-heading-1-size);
+  margin: 0;
+  font-size: 28px;
   font-weight: 600;
-  letter-spacing: -0.025em;
-  text-wrap: balance;
+  letter-spacing: -0.03em;
 }
 
 .home-hero p {
   margin: 0;
-  /* Wide enough that "Double-tap" does not wrap at its own hyphen. */
-  max-width: 78ch;
   color: var(--color-text-secondary);
-  line-height: 1.6;
+  line-height: 1.5;
+  font-size: 14px;
 }
 
-.home-hero b {
+.home-hero .tile {
+  min-height: 40px;
+  background: var(--raised);
   color: var(--color-text-primary);
-  font-weight: 600;
+  border-radius: var(--radius-element);
+}
+
+.home-hero .tile:hover {
+  background: var(--raised-hover);
+}
+
+.home-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: var(--spacing-5);
+}
+
+.home-library {
+  align-self: start;
+  padding: var(--spacing-4);
+  border-radius: var(--radius-xl);
+  background: var(--vice-surface-low);
 }
 
 kbd {
@@ -42,29 +79,16 @@ kbd {
 /* ── tiles ──────────────────────────────────────────────────────── */
 
 .tiles {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-2);
-}
-
-.tile-row {
   display: grid;
+  grid-template-columns: 1.24fr repeat(5, minmax(0, 1fr));
   gap: var(--spacing-2);
 }
 
-.tile-row-2 {
-  grid-template-columns: 1fr 1fr;
-}
-
-.tile-row-3 {
-  grid-template-columns: repeat(3, 1fr);
-}
-
-@media (max-width: 780px) {
-  .tile-row-2,
-  .tile-row-3 {
-    grid-template-columns: 1fr;
-  }
+.tiles > button {
+  min-width: 0;
+  min-height: 64px;
+  padding: var(--spacing-3);
+  gap: var(--spacing-2);
 }
 
 .tile {
@@ -155,7 +179,7 @@ kbd {
 
 .tile-text span {
   font-size: 11.5px;
-  opacity: 0.65;
+  opacity: 0.9;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -204,19 +228,23 @@ kbd {
 
 .home-section-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  min-height: 32px;
   justify-content: space-between;
   gap: var(--spacing-3);
 }
 
 .home-section-head h2 {
   margin: 0;
-  font-size: var(--text-heading-4-size);
+  font-size: 20px;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
 
 .section-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-2);
   border: none;
   background: none;
   color: var(--color-text-accent);
@@ -250,7 +278,7 @@ kbd {
 
 .clip-row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--spacing-3);
 }
 
@@ -486,19 +514,20 @@ kbd {
 
 .playlist-row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--spacing-2);
 }
 
 .playlist-chip {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: var(--spacing-3);
   padding: var(--spacing-3);
   border: none;
   border-radius: var(--radius-full);
-  background: var(--tertiary);
-  color: var(--on-tertiary);
+  background: var(--control);
+  color: var(--on-control);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -524,9 +553,21 @@ kbd {
   display: grid;
   place-items: center;
   border-radius: var(--radius-full);
-  background: var(--chip, var(--color-accent));
-  color: var(--color-on-accent);
+  position: relative;
+  background: var(--vice-surface-lowest);
+  color: var(--color-text-accent);
   font-size: 16px;
+}
+
+.playlist-chip-mark::after {
+  content: '';
+  width: 9px;
+  height: 9px;
+  border-radius: var(--radius-full);
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  background: var(--chip, var(--color-accent));
 }
 
 .playlist-chip-text {
@@ -1146,72 +1187,6 @@ kbd {
   gap: var(--spacing-3);
 }
 
-/* Only wide Home owns two panes. Other screens retain the frame scrollbar. */
-.home-images { display: none; }
-.frame-content[data-home-wide] { overflow: hidden; }
-/* The native quit row floats over the bottom edge; the panel stops above it. */
-.frame-content[data-home-wide][data-native] { padding-bottom: 64px; }
-.frame-content[data-home-wide] > .home-layout {
-  flex: 1;
-  min-height: 0;
-}
-.frame-content[data-home-wide] > .banners { flex-shrink: 0; }
-.frame-content[data-home-wide] .home-columns {
-  display: grid;
-  /* Capped so an ultrawide window does not turn the side panel into the
-     main event. Past the rail breakpoint the spare width goes to the rail. */
-  grid-template-columns: 1180px minmax(0, 1300px);
-  gap: var(--spacing-6);
-  height: 100%;
-  min-height: 0;
-}
-.frame-content[data-home-rail] .home-columns {
-  grid-template-columns: 1180px minmax(760px, 1300px) minmax(380px, 560px);
-  /* Past both caps, what is left is split evenly on either side rather than
-     collecting as an unexplained strip down the right. */
-  justify-content: center;
-}
-.frame-content[data-home-wide] .home {
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  scrollbar-width: none;
-  min-height: 0;
-  padding-bottom: var(--spacing-4);
-}
-.frame-content[data-home-wide] .home::-webkit-scrollbar { display: none; }
-.frame-content[data-home-wide] .home-images {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  padding: var(--spacing-5);
-  border-radius: var(--radius-xl);
-  background: var(--raised);
-  overflow: hidden;
-}
-.home-images-head {
-  display: flex;
-  flex: none;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--spacing-4);
-  margin-bottom: var(--spacing-4);
-}
-.home-images-head h2 {
-  margin: 0 0 var(--spacing-1);
-  font-size: var(--text-heading-2-size);
-  font-weight: 600;
-  letter-spacing: -0.025em;
-}
-.home-images-head p { margin: 0; color: var(--color-text-secondary); }
-.home-images-head .section-link { flex: none; }
-.home-images-grid {
-  display: grid;
-  flex: 1;
-  min-height: 0;
-  gap: var(--spacing-3);
-  align-content: start;
-}
 .image-card {
   position: relative;
   min-width: 0;
@@ -1258,32 +1233,6 @@ kbd {
   outline: 3px solid var(--color-accent);
   outline-offset: -3px;
 }
-.home-images-placeholder {
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: var(--spacing-3);
-  text-align: center;
-  padding: var(--spacing-4);
-  border-radius: var(--radius-xl);
-  background: var(--tertiary);
-  color: var(--on-tertiary);
-  overflow: hidden;
-}
-.home-images-placeholder h3 { margin: 0 0 var(--spacing-2); font-size: var(--text-heading-2-size); }
-.home-images-placeholder p { margin: 0; max-width: 32ch; opacity: 0.85; }
-.home-images-placeholder .btn { margin-top: var(--spacing-3); }
-.home-images-art { width: min(80%, 280px); min-height: 0; flex: 0 1 180px; }
-.image-art-capsule { fill: var(--vice-tertiary-container); }
-.image-art-burst { fill: var(--color-accent); }
-.image-art-picture { fill: var(--control); }
-.image-art-ink { fill: var(--on-control); }
-.home-images-placeholder[data-compact] { padding: var(--spacing-3); }
-.home-images-placeholder[data-compact] .home-images-art { display: none; }
-.home-images-placeholder[data-compact] h3 { font-size: var(--text-body-size); }
 @media (hover: none) {
   .image-card .clip-body { opacity: 1; pointer-events: auto; }
 }
@@ -1291,55 +1240,12 @@ kbd {
   .image-card .clip-body { transition: none; }
 }
 
-/* In the Home panel a row is exactly as tall as the fit chose, so the last row
-   meets the bottom edge; the library keeps plain 16:9. */
-.home-images-grid .image-card {
-  aspect-ratio: auto;
-  height: 100%;
-}
-
-/* ── quick settings rail ─────────────────────────────────────────────
-   The same controls as the column's tiles, rearranged for a tall narrow
-   space: one large save action, the two capture switches as a square pair,
-   and the link and navigation as M3 connected groups, where neighbours share
-   small inner corners and a selected member rounds off into a pill. */
-
-.home-rail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-3);
-  min-width: 0;
-  min-height: 0;
-  padding: var(--spacing-5);
-  border-radius: var(--radius-xl);
-  background: var(--raised);
-  /* As tall as its contents: M3 warns against stretching content to fill a
-     large window, and a save button the height of the screen is that. */
-  align-self: start;
-  max-height: 100%;
-  overflow-y: auto;
-  scrollbar-width: none;
-}
-.home-rail::-webkit-scrollbar { display: none; }
-.home-rail h2 {
-  margin: 0 0 var(--spacing-2);
-  font-size: var(--text-heading-2-size);
-  font-weight: 600;
-  letter-spacing: -0.025em;
-}
-
 .rail-save {
   flex: none;
   min-width: 0;
-  min-height: 128px;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: auto 1fr;
-  align-items: end;
-  gap: var(--spacing-2) var(--spacing-3);
-  padding: var(--spacing-4);
+  display: flex;
+  align-items: center;
   border: none;
-  /* Shares a row with the Game Capture tile, so it takes the tile's shape. */
   border-radius: var(--radius-xl);
   background: var(--tertiary);
   color: var(--on-tertiary);
@@ -1359,13 +1265,11 @@ kbd {
 /* Sized like M3's FAB, 56dp with a 24dp icon, so the button is no taller
    than the tile beside it. */
 .rail-save-burst {
-  grid-column: 1 / -1;
-  justify-self: start;
-  align-self: start;
   position: relative;
   display: grid;
   place-items: center;
-  width: 56px;
+  flex: none;
+  width: 40px;
   aspect-ratio: 1;
   color: var(--color-on-accent);
 }
@@ -1388,57 +1292,13 @@ kbd {
   line-height: 1.2;
 }
 .rail-save kbd {
+  margin-left: auto;
+  font-size: 13px;
   background: color-mix(in srgb, var(--on-tertiary) 14%, transparent);
   color: var(--on-tertiary);
 }
 
-/* A short window would otherwise scroll the rail to reach Settings. */
-@media (max-height: 880px) {
-  .home-rail { gap: var(--spacing-2); padding: var(--spacing-4); }
-  .rail-save, .rail-pair .tile { min-height: 96px; }
-  .rail-save-burst { width: 44px; }
-}
-
-.rail-pair {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--spacing-3);
-}
-.rail-pair .tile {
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--spacing-4);
-  min-height: 128px;
-  padding: var(--spacing-4);
-}
-
-.rail-group {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.rail-group > .tile { border-radius: var(--radius-inner); }
-.rail-group > .tile:first-child {
-  border-top-left-radius: var(--radius-xl);
-  border-top-right-radius: var(--radius-xl);
-}
-.rail-group > .tile:last-child {
-  border-bottom-left-radius: var(--radius-xl);
-  border-bottom-right-radius: var(--radius-xl);
-}
-.rail-group > .tile:active:not(:disabled) { border-radius: var(--radius-inner); }
-
-.rail-nav { flex-direction: row; }
-.rail-nav > .tile { flex: 1; }
-.rail-nav > .tile:first-child {
-  border-radius: var(--radius-full) var(--radius-inner) var(--radius-inner) var(--radius-full);
-}
-.rail-nav > .tile:last-child {
-  border-radius: var(--radius-inner) var(--radius-full) var(--radius-full) var(--radius-inner);
-}
-
-/* Storage readout under the quick controls. The bar is the whole drive: the
+/* Storage readout below the library. The bar is the whole drive: the
    filled part is what is used, and the brighter part inside it is Vice's
    share, so "my clips are the problem" and "the disk is full" read apart. */
 .rail-storage {
@@ -1666,4 +1526,109 @@ kbd {
   .gsr-setup-bar {
     display: block;
   }
+}
+
+.home .clip-name { font-size: 15px; }
+.home .clip-meta, .home .clip-views { color: var(--color-text-secondary); }
+.home .clip-meta, .home .clip-views, .home .clip-game { font-size: 12px; }
+.home .clip-body { min-width: 0; }
+.home .clip-actions { flex-wrap: wrap; }
+.home .clip-icon-btn { width: 30px; height: 30px; }
+.home-reels .clip-card { container-type: inline-size; }
+
+@container (min-width: 450px) {
+  .home-reels .clip-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: var(--spacing-4) var(--spacing-5);
+  }
+
+  .home-reels .clip-name { font-size: 17px; }
+  .home-reels .clip-icon-btn { width: 34px; height: 34px; }
+  .home-reels .clip-actions { grid-area: 1 / 2 / 4 / 3; }
+}
+
+.home-library .clip-row { grid-template-columns: minmax(0, 1fr); }
+.home-library .clip-row .clip-card { flex-direction: row; }
+.home-library .clip-row .clip-thumb { flex: none; width: 33%; }
+.home-library .clip-row .clip-name { font-size: 14px; }
+.home-library .clip-body { flex: 1; padding: var(--spacing-2) var(--spacing-3); }
+.home-library .clip-icon-btn { width: 28px; height: 28px; }
+.home-library .rail-storage { margin-top: 0; background: var(--raised); }
+.home-library .playlist-chip { padding: var(--spacing-2); gap: var(--spacing-2); }
+.home-library .playlist-chip-mark { width: 30px; height: 30px; }
+
+.home-images-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--spacing-2);
+}
+
+.home-images-grid .image-card { aspect-ratio: auto; background: var(--raised); }
+.home-images-grid .clip-thumb { height: auto; aspect-ratio: 16 / 9; }
+.home-images-grid .clip-meta { display: none; }
+.home-images-grid .clip-body {
+  position: static;
+  opacity: 1;
+  pointer-events: auto;
+  background: var(--raised);
+  color: var(--color-text-primary);
+}
+.home-images-grid .clip-actions { margin: 0; }
+.home-images-grid .clip-icon-btn { color: var(--color-text-secondary); background: var(--color-overlay-hover); }
+
+@media (width < 2000px) {
+  .home-reels .clip-card:nth-child(n + 7) { display: none; }
+  .tiles .tile-text b, .rail-save-label { font-size: 13px; }
+  .tiles .tile-badge { width: 36px; height: 36px; }
+}
+
+@media (min-width: 2000px) {
+  .home-hero h1 { font-size: 34px; }
+  .home-hero p, .tiles .tile-text b, .tile-action-label, .rail-save-label { font-size: 16px; }
+  .home-section-head h2 { font-size: 23px; }
+  .tiles > button { min-height: 92px; gap: var(--spacing-4); padding: var(--spacing-5); }
+  .tiles .tile-text span { font-size: 14px; }
+  .tiles .tile-badge { width: 46px; height: 46px; }
+  .rail-save-burst { width: 52px; }
+  .home-columns { grid-template-columns: minmax(0, 1fr) 620px; }
+  .home, .home-columns, .home-library, .home-reels { gap: var(--spacing-6); }
+  .home-section, .home-reels .clip-row { gap: var(--spacing-4); }
+  .home-reels .clip-row { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .home-library { padding: var(--spacing-5); }
+  .home-library .playlist-chip { padding: var(--spacing-4); }
+  .home-library .playlist-chip-text b, .home-library .clip-row .clip-name { font-size: 16px; }
+  .home-library .clip-row .clip-thumb { width: 30%; min-height: 106px; }
+  .home-library .clip-row .clip-name { white-space: normal; overflow-wrap: anywhere; }
+  .home-library .clip-row .clip-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: var(--spacing-4);
+    column-gap: var(--spacing-2);
+  }
+  .home-library .clip-row .clip-actions { grid-area: 1 / 2 / 4 / 3; align-self: center; }
+  .home-images-grid .clip-thumb { aspect-ratio: 2.7; }
+  .home-images-grid .clip-body { flex-direction: row; align-items: center; }
+  .home-images-grid .clip-actions { flex: none; }
+}
+
+@media (max-width: 1399px) {
+  .home, .home-columns, .home-library, .home-reels { gap: var(--spacing-4); }
+  .home-hero h1 { font-size: 23px; }
+  .home-hero p { font-size: 13px; }
+  .home-hero > div { flex-direction: column; align-items: flex-start; gap: var(--spacing-1); }
+  .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tiles > button { min-height: 56px; padding-block: var(--spacing-2); }
+  .home-columns { grid-template-columns: minmax(0, 1fr); }
+  .home-library .playlist-row, .home-images-grid { grid-template-columns: repeat(auto-fit, minmax(148px, 1fr)); }
+}
+
+@media (max-width: 1020px) and (min-width: 901px), (max-width: 829px) {
+  .home-reels .clip-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 675px) {
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .home-reels .clip-row { grid-template-columns: minmax(0, 1fr); }
 }

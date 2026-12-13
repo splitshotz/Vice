@@ -2,7 +2,6 @@ import {useMemo, useState} from 'react';
 
 import {useStore} from '../state/store';
 import {useClipActions} from '../state/clipActions';
-import {useHomeLayout} from '../components/AppFrame';
 import {HomeImages} from '../components/HomeImages';
 import {OverlayPortal} from '../components/OverlayPortal';
 import {usePlaylistDropTarget} from '../lib/clipDrag';
@@ -15,9 +14,10 @@ import {t, tNode} from '../lib/i18n';
 import {ClipCard} from '../components/ClipCard';
 import {Tile, ActionTile} from '../components/Tile';
 import {Modal} from '../components/Modal';
-import {IconClips, IconPlaylist, IconSettings} from '../components/Icons';
+import {IconPlaylist, IconSettings} from '../components/Icons';
 
-const ROW_LIMIT = 8;
+// The recorder reserves this prefix. Renamed sessions remain in Recent clips.
+const isSession = (clip: import('../lib/types').Clip) => clip.slug.startsWith('Vice_Session_');
 
 /** M3 Expressive's twelve-lobed cookie, drawn once as a path in a 100 unit box. */
 const COOKIE = (() => {
@@ -51,7 +51,6 @@ export function Home() {
   const {clips, playlists, config, tunnelUrl, recentNew, status} = state;
 
   const {actions, overlays} = useClipActions();
-  const layout = useHomeLayout();
   const [busy, setBusy] = useState<string | null>(null);
   const [manualCopy, setManualCopy] = useState<string | null>(null);
   const [restartNeeded, setRestartNeeded] = useState(false);
@@ -64,13 +63,14 @@ export function Home() {
   const gameCapture = Boolean(config?.recording?.window_capture);
   const gameCaptureBlock = gameCaptureBlocked(status);
 
-  const recent = useMemo(() => clips.slice(0, ROW_LIMIT), [clips]);
+  const sessions = useMemo(() => clips.filter(isSession).slice(0, 3), [clips]);
+  const recent = useMemo(() => clips.filter(clip => !isSession(clip)).slice(0, 10), [clips]);
   const mostViewed = useMemo(
     () =>
       clips
         .filter(c => (c.views ?? 0) > 0)
         .sort((a, b) => (b.views ?? 0) - (a.views ?? 0))
-        .slice(0, ROW_LIMIT),
+        .slice(0, 5),
     [clips],
   );
 
@@ -156,8 +156,6 @@ export function Home() {
     );
   };
 
-  // Built once and placed either in the column or in the rail, so the two
-  // arrangements can never drift apart.
   const micTile = (
     <Tile
       label={t('home.microphone')}
@@ -257,13 +255,6 @@ export function Home() {
       </span>
     </button>
   );
-  const allClipsTile = (
-    <ActionTile
-      label={t('home.allClips')}
-      icon={<IconClips size={19} />}
-      onClick={() => dispatch({type: 'setView', view: 'clips', playlistId: null})}
-    />
-  );
   const settingsTile = (
     <ActionTile
       label={t('home.settings')}
@@ -272,77 +263,95 @@ export function Home() {
     />
   );
 
+  const seeAll = () => {
+    dispatch({type: 'setSearch', query: ''});
+    dispatch({type: 'setView', view: 'clips', playlistId: null});
+  };
+
   if (needsGsrSetup(status, state.gsrInstall)) return <GsrSetup />;
 
   return (
-    <div className="home-layout">
-      <div className="home-columns">
     <div className="home">
       <header className="home-hero">
-        <h1>{greeting()}</h1>
-        <p>
-          {tNode('home.lede', {
-            duration: <b key="d">{formatDuration(clipDuration, true)}</b>,
-            hotkey: <kbd key="k">{hotkey}</kbd>,
-          })}
-        </p>
+        <div>
+          <h1>{greeting()}</h1>
+          <p>
+            {tNode('home.clipHint', {
+              duration: <b key="d">{formatDuration(clipDuration, true)}</b>,
+              hotkey: <kbd key="k">{hotkey}</kbd>,
+            })}
+          </p>
+        </div>
+        {settingsTile}
       </header>
 
-      {layout === 'rail' ? null : (
-        <section className="tiles" aria-label={t('home.quickSettings')}>
-          <div className="tile-row tile-row-2">
-            {micTile}
-            {audioTile}
-          </div>
-          <div className="tile-row tile-row-2">
-            {linkTile}
-            {readoutTile}
-          </div>
-          <div className="tile-row tile-row-3">
-            {gameCaptureTile}
-            {allClipsTile}
-            {settingsTile}
-          </div>
-        </section>
-      )}
+      <section className="tiles" aria-label={t('home.quickSettings')}>
+        <button type="button" className="rail-save" onClick={saveClip}>
+          <span className="rail-save-burst" aria-hidden="true">
+            <svg viewBox="0 0 100 100"><path d={COOKIE} /></svg>
+            <ClipIcon size={22} />
+          </span>
+          <span className="rail-save-label">
+            {t('home.saveLast', {duration: formatDuration(clipDuration, true)})}
+          </span>
+          <kbd>{hotkey}</kbd>
+        </button>
+        {gameCaptureTile}
+        {micTile}
+        {audioTile}
+        {linkTile}
+        {readoutTile}
+      </section>
 
-      <ClipRow
-        title={t('home.recentClips')}
-        action={{label: t('home.seeAll'), onClick: () => dispatch({type: 'setView', view: 'clips', playlistId: null})}}
-        clips={recent}
-        recentNew={recentNew}
-        actions={actions}
-        empty={t('home.emptyReel', {hotkey})}
-      />
+      <div className="home-columns">
+        <div className="home-reels">
+          <ClipRow
+            title={t('home.recentClips')}
+            action={{label: t('home.seeAll'), onClick: seeAll}}
+            clips={recent}
+            recentNew={recentNew}
+            actions={actions}
+            empty={sessions.length ? t('home.noHighlights', {hotkey}) : t('home.emptyReel', {hotkey})}
+          />
 
-      {playlists.length > 0 ? (
-        <section className="home-section">
-          <div className="home-section-head">
-            <h2>{t('home.playlists')}</h2>
-          </div>
-          <div className="playlist-row">
-            {playlists.map(playlist => (
-              <PlaylistChip
-                key={playlist.id}
-                playlist={playlist}
-                onOpen={() => dispatch({type: 'setView', view: 'clips', playlistId: playlist.id})}
-                onDone={(message, tone) =>
-                  notify({
-                    kind: tone === 'error' ? 'error' : 'info',
-                    title: message,
-                    tone,
-                    holdMs: tone === 'error' ? 7000 : 3000,
-                  })
-                }
-              />
-            ))}
-          </div>
-        </section>
-      ) : null}
+          {mostViewed.length > 0 ? (
+            <ClipRow title={t('home.mostViewed')} clips={mostViewed} recentNew={recentNew} actions={actions} />
+          ) : null}
+        </div>
+        <aside className="home-library">
+          {playlists.length > 0 ? (
+            <section className="home-section">
+              <div className="home-section-head">
+                <h2>{t('home.playlists')}</h2>
+              </div>
+              <div className="playlist-row">
+                {playlists.map(playlist => (
+                  <PlaylistChip
+                    key={playlist.id}
+                    playlist={playlist}
+                    onOpen={() => dispatch({type: 'setView', view: 'clips', playlistId: playlist.id})}
+                    onDone={(message, tone) =>
+                      notify({
+                        kind: tone === 'error' ? 'error' : 'info',
+                        title: message,
+                        tone,
+                        holdMs: tone === 'error' ? 7000 : 3000,
+                      })
+                    }
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
 
-      {mostViewed.length > 0 ? (
-        <ClipRow title={t('home.mostViewed')} clips={mostViewed} recentNew={recentNew} actions={actions} />
-      ) : null}
+          {sessions.length > 0 ? (
+            <ClipRow title={t('home.sessions')} clips={sessions} recentNew={recentNew} actions={actions} />
+          ) : null}
+
+          <HomeImages />
+          <RailStorage />
+        </aside>
+      </div>
 
       <OverlayPortal>
         {overlays}
@@ -396,38 +405,6 @@ export function Home() {
           <p>{t('home.restartBody')}</p>
         </Modal>
       </OverlayPortal>
-    </div>
-        <HomeImages />
-        {layout === 'rail' ? (
-          <aside className="home-rail" aria-label={t('home.quickSettings')}>
-            <h2>{t('home.quickSettings')}</h2>
-            <div className="rail-pair">
-              <button type="button" className="rail-save" onClick={saveClip}>
-                <span className="rail-save-burst" aria-hidden="true">
-                  <svg viewBox="0 0 100 100"><path d={COOKIE} /></svg>
-                  <ClipIcon size={28} weight={1.6} />
-                </span>
-                <span className="rail-save-label">{t('home.saveClipNow')}</span>
-                <kbd>{hotkey}</kbd>
-              </button>
-              {gameCaptureTile}
-            </div>
-            <div className="rail-pair">
-              {micTile}
-              {audioTile}
-            </div>
-            <div className="rail-group">
-              {linkTile}
-              {readoutTile}
-            </div>
-            <div className="rail-group rail-nav">
-              {allClipsTile}
-              {settingsTile}
-            </div>
-            <RailStorage />
-          </aside>
-        ) : null}
-      </div>
     </div>
   );
 }
@@ -538,6 +515,7 @@ function ClipRow({
         {action ? (
           <button type="button" className="section-link" onClick={action.onClick}>
             {action.label}
+            <svg {...stroke} width={14} height={14} viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
           </button>
         ) : null}
       </div>
