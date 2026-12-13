@@ -730,7 +730,7 @@ kbd {
   color: var(--color-text-primary);
 }
 
-.trim-readout-dur {
+.trim-readout .trim-readout-dur {
   color: var(--color-text-accent);
 }
 
@@ -801,14 +801,6 @@ kbd {
 .trim-handle:focus-visible {
   outline: 2px solid var(--color-text-primary);
   outline-offset: 2px;
-}
-
-.trim-tc {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--spacing-3);
-  font-size: 11px;
-  color: var(--color-text-disabled);
 }
 
 .trim-foot {
