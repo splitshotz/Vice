@@ -34,6 +34,7 @@ SHARE_REDIRECTS = {
     "MATUGEN_PATH": ROOT / "matugen.json",
     "PROXY_DIR": ROOT / "proxies",
     "EXPORT_WORK_DIR": ROOT / "exports",
+    "KEY_PANEL_DIR": ROOT / "keypanel",
     "HIGHLIGHTS_DIR": ROOT / "highlights",
     "VIEWS_PATH": ROOT / "views.json",
     "CLIP_GAMES_PATH": ROOT / "clip_games.json",

@@ -22,6 +22,7 @@ import asyncio
 import copy
 import glob
 import html
+import hashlib
 import json
 import logging
 import os
@@ -46,7 +47,8 @@ from . import keys as keystore
 from .editor import (DISCORD_MAX_BYTES, DISCORD_MAX_MB, DiscordTooLarge, EditorProjectStore,
                      ExportBusy, ExportManager, KeyBurn, Source, build_export_cmd,
                      canvas_for,
-                     default_export_name, discord_bitrates, program_key_intervals, project_extent,
+                     _panel_xy, default_export_name, discord_bitrates, program_key_intervals,
+                     project_extent,
                      sanitize_export_name, text_file_contents,
                      validate_project)
 from .media import communicate_with_timeout, probe_media, probe_media_detailed
@@ -176,6 +178,9 @@ PROXY_DIR      = actual_home_dir() / ".cache" / "vice" / "proxies"
 DISCORD_SUBDIR = ".discord"
 # Scratch space for editor export jobs (drawtext sidecar files).
 EXPORT_WORK_DIR = actual_home_dir() / ".cache" / "vice" / "exports"
+# The key panel drawn for the clip viewer, by what it was drawn with, so the
+# viewer shows exactly what an export would burn in.
+KEY_PANEL_DIR  = actual_home_dir() / ".cache" / "vice" / "keypanel"
 HIGHLIGHTS_DIR = actual_home_dir() / ".local" / "share" / "vice" / "highlights"
 
 
@@ -567,6 +572,13 @@ def _trimmed_copy_path(path: Path) -> Path:
         candidate = path.with_name(f"{stem}-{n}{path.suffix}")
         n += 1
     return candidate
+
+
+def _png_size(path: Path) -> tuple[int, int]:
+    """Width and height from a PNG's header."""
+    with open(path, "rb") as fh:
+        head = fh.read(24)
+    return int.from_bytes(head[16:20], "big"), int.from_bytes(head[20:24], "big")
 
 
 def _key_burn_for(project: dict, sources: dict, work: Path, accent: str,
@@ -1255,6 +1267,8 @@ class ShareServer:
         r.add_post("/api/clips/{slug}/view",              self._api_view)
         r.add_get("/api/clips/{slug}/highlights",         self._api_get_highlights)
         r.add_get("/api/clips/{slug}/keys",               self._api_get_keys)
+        r.add_get("/api/clips/{slug}/keys/panel",         self._api_get_key_panel)
+        r.add_get("/api/keypanel/{digest}/{name}",        self._api_key_panel_file)
         r.add_post("/api/overlay/move",                   self._api_overlay_move)
         r.add_post("/api/overlay/preview",                self._api_overlay_preview)
         r.add_post("/api/recorder/install-gsr",           self._api_install_gsr)
@@ -1572,6 +1586,65 @@ class ShareServer:
         path = self._clips.get(slug)
         if path is not None and path.exists():
             await self._broadcast_clip(slug, path)
+
+    def _export_key_style(self) -> tuple[list, str, dict, str, float]:
+        """hidden keys, layout, look, corner and size an export draws the
+        key panel with: the saved overlay settings."""
+        ov = self.cfg.overlay
+        hidden = (list(ov.keys_hidden) if ov.keys_preset in keystore.BUILTIN_PRESETS
+                  else [k for k in ov.keys_hidden if k in keystore.MOUSE_KEYS])
+        look = keystore.effective_look(ov.keys_look, ov.key_presets, ov.keys_preset)
+        return hidden, ov.keys_layout, look, ov.keys_position, ov.keys_scale
+
+    async def _api_get_key_panel(self, req: web.Request) -> web.Response:
+        """The key panel as an export would burn it into this clip: the
+        images, where they go in the frame, and each key's own image. The
+        viewer lays these over the video, so what it shows is the export."""
+        slug = req.match_info["slug"]
+        path = self._clips.get(slug)
+        if path is None or keystore.load_sidecar(slug) is None:
+            raise web.HTTPNotFound()
+        meta = await self._get_meta(slug, path)
+        width, height = int(meta.get("width") or 1920), int(meta.get("height") or 1080)
+        hidden, layout, look, position, size = self._export_key_style()
+        panel = keystore.load_sidecar_set(slug)
+        accent = req.query.get("accent", "") or self.cfg.sharing.embed_color or "#0099ff"
+        scale = max(0.25, height / 1080 * size)
+        digest = hashlib.sha1(json.dumps(
+            [panel, hidden, layout, look, accent, round(scale, 4)], sort_keys=True).encode()
+        ).hexdigest()[:16]
+        out = KEY_PANEL_DIR / digest
+        if not (out / "keys.json").exists():
+            try:
+                from .key_overlay import render_burn_assets
+                assets = await asyncio.to_thread(render_burn_assets, out, accent, scale, hidden,
+                                                 layout, panel, look)
+            except Exception as exc:  # pycairo missing, or a drawing failure
+                log.warning("Cannot draw the key panel for the viewer: %s", exc)
+                raise web.HTTPServiceUnavailable(text="the key panel cannot be drawn here")
+            index = {"size": list(assets["size"]),
+                     "keys": {k: [p.name, x, y, *_png_size(p)]
+                              for k, (p, x, y) in assets["keys"].items()}}
+            (out / "keys.json").write_text(json.dumps(index))
+        index = json.loads((out / "keys.json").read_text())
+        pw, ph = index["size"]
+        px, py = _panel_xy(position, width, height, pw, ph)
+        base = f"/api/keypanel/{digest}/"
+        return web.json_response({
+            "frame": [width, height],
+            "panel": {"url": base + "panel.png", "x": px, "y": py, "w": pw, "h": ph},
+            "keys": {k: {"url": base + name, "x": px + kx, "y": py + ky, "w": kw, "h": kh}
+                     for k, (name, kx, ky, kw, kh) in index["keys"].items()},
+        })
+
+    async def _api_key_panel_file(self, req: web.Request) -> web.Response:
+        digest, name = req.match_info["digest"], req.match_info["name"]
+        if not re.fullmatch(r"[0-9a-f]{16}", digest) or not re.fullmatch(r"[\w.-]+\.png", name):
+            raise web.HTTPNotFound()
+        path = KEY_PANEL_DIR / digest / name
+        if not path.is_file():
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Cache-Control": "public, max-age=31536000, immutable"})
 
     async def _api_get_keys(self, req: web.Request) -> web.Response:
         slug = req.match_info["slug"]
