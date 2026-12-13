@@ -456,6 +456,10 @@ Vice is better because these people sent patches:
 - [@milan483](https://github.com/milan483), for the Indonesian translation, freeing the window's memory on close, and keeping a session's game
 - [@Cryptorial0](https://github.com/Cryptorial0), for voice clipping
 - [@LeonnJD](https://github.com/LeonnJD), for the Futuristic sound pack
+- [@Kladki](https://github.com/Kladki), for detecting Roblox through Sober
+- [@PedroFlores199](https://github.com/PedroFlores199), for the Spanish translation
+- [@RealTalfa](https://github.com/RealTalfa), for starting the Turkish translation
+- [@grzekoszzz](https://github.com/grzekoszzz), for starting the Polish translation
 
 And to everyone who has opened an issue with a log attached: that is most of how the hard bugs get found.
 
