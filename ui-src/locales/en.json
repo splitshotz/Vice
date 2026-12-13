@@ -994,7 +994,7 @@
     "discordMaxMbHelp": "The largest file your Discord account can upload.",
     "discordSizeFree": "20 MB (free)",
     "discordSizeBasic": "50 MB (Nitro Basic)",
-    "discordSizeNitro": "500 MB (Nitro)",
+    "discordSizeNitro": "1 GB (Nitro)",
     "keyOverlayKeys": "Keys on the panel",
     "keyOverlayKeysHelp": "Click a key to take it off the panel.",
     "keySpace": "Space"

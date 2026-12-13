@@ -56,7 +56,7 @@ from .recorder import (IMAGE_EXTS, KEEP_ALL_STREAMS, _available_encoders,
                        _is_nvidia, filename_tag, list_display_options,
                        list_gsr_audio_sources, next_image_path,
                        slugify_clip_name)
-from .config import DISCORD_SIZE_CHOICES
+from .config import discord_size
 from .runtime import actual_home_dir, load_user_systemd_env, resolve_path, session_launch_env
 
 log = logging.getLogger("vice.share")
@@ -1934,11 +1934,7 @@ class ShareServer:
     def _discord_max_mb(self) -> int:
         """The size cap for Discord copies, read per request so a change in
         Settings applies to the next copy."""
-        try:
-            size = int(getattr(self.cfg.sharing, "discord_max_mb", DISCORD_MAX_MB))
-        except (TypeError, ValueError):
-            return DISCORD_MAX_MB
-        return size if size in DISCORD_SIZE_CHOICES else DISCORD_MAX_MB
+        return discord_size(getattr(self.cfg.sharing, "discord_max_mb", DISCORD_MAX_MB))
 
     async def _prepare_discord_copy(self, slug: str, path: Path) -> Optional[Path]:
         """The clip's Discord-sized file, transcoding it once if needed.

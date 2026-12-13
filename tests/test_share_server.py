@@ -1070,7 +1070,9 @@ class DiscordCopyTests(unittest.IsolatedAsyncioTestCase):
         from vice.config import Config, normalize_sharing
         cfg = Config()
         self.assertEqual(cfg.sharing.discord_max_mb, 20)
-        for value, expected in ((50, 50), (500, 500), ("50", 50), (37, 20), (0, 20), ("big", 20), (None, 20)):
+        # 500 was Nitro's cap until Discord raised it to 1 GB (#342).
+        for value, expected in ((50, 50), (1000, 1000), (500, 1000), ("50", 50), (37, 20),
+                                (0, 20), ("big", 20), (None, 20)):
             cfg.sharing.discord_max_mb = value
             normalize_sharing(cfg)
             self.assertEqual(cfg.sharing.discord_max_mb, expected, value)

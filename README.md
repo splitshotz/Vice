@@ -166,7 +166,7 @@ The Flatpak also works on any other distro with Flatpak installed.
 | **F9** during a session | Drop a highlight at this moment |
 | **Click a thumbnail** | Open viewer · ← → next/prev · **H** new highlight · **Esc** close |
 | **Share** | Copy the public URL (pastes into Discord as a playable embed) |
-| **Right-click Share** | Copy the clip as a file sized for Discord: 20 MB, or 50 or 500 MB for Nitro (Settings → Sharing) |
+| **Right-click Share** | Copy the clip as a file sized for Discord: 20 MB, or 50 MB or 1 GB for Nitro (Settings → Sharing) |
 | **Trim** | Drag handles to crop a clip in place |
 
 Clips live in `~/Videos/Vice/`. Closing the window keeps the daemon recording; reopen from your launcher any time.

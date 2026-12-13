@@ -233,7 +233,7 @@ class SharingConfig:
     # either way. Off unless chosen during setup or in Settings.
     share_discord_file: bool = False
     # Size cap of a Discord copy in MB: 20 is the free upload limit, 50 Nitro
-    # Basic, 500 Nitro (#308).
+    # Basic, 1000 Nitro (#308, #342).
     discord_max_mb: int = 20
 
 
@@ -513,15 +513,23 @@ def normalize_overlay(cfg: "Config") -> None:
     ov.keys_layout = layout
 
 
-DISCORD_SIZE_CHOICES = (20, 50, 500)
+DISCORD_SIZE_CHOICES = (20, 50, 1000)
+# Discord raised Nitro from 500 MB to 1 GB, so a saved 500 still means Nitro (#342).
+_DISCORD_SIZE_RENAMED = {500: 1000}
+
+
+def discord_size(value) -> int:
+    """A valid Discord copy cap in MB for a saved *value*, else the free 20."""
+    try:
+        size = int(value)
+    except (TypeError, ValueError):
+        return 20
+    size = _DISCORD_SIZE_RENAMED.get(size, size)
+    return size if size in DISCORD_SIZE_CHOICES else 20
 
 
 def normalize_sharing(cfg: "Config") -> None:
-    try:
-        size = int(cfg.sharing.discord_max_mb)
-    except (TypeError, ValueError):
-        size = 20
-    cfg.sharing.discord_max_mb = size if size in DISCORD_SIZE_CHOICES else 20
+    cfg.sharing.discord_max_mb = discord_size(cfg.sharing.discord_max_mb)
 
 
 def normalize_notifications(cfg: "Config") -> None:
