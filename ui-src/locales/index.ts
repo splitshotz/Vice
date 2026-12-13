@@ -18,12 +18,14 @@ import pt_BR from "./pt-BR.json";
 import pl_PL from "./pl-PL.json";
 import id from "./id.json";
 import tr_TR from "./tr-TR.json";
+import es from "./es.json";
 
 export const LOCALES = {
   en,
   "tr-TR": tr_TR,
   "pl-PL": pl_PL,
   "de-DE": de_DE,
+  es,
   fr,
   id,
   "pt-BR": pt_BR,
@@ -33,6 +35,7 @@ export type LocaleName = keyof typeof LOCALES;
 
 export const LOCALE_LABELS: Record<LocaleName, string> = {
   en: "English",
+  es: "Español",
   fr: "Français",
   id: "Bahasa Indonesia",
   "pt-BR": "Português Brasileiro",
