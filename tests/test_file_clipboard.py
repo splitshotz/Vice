@@ -10,6 +10,12 @@ except ImportError:
 
 from vice import file_clipboard
 
+try:
+    import gi  # noqa: F401
+    HAVE_GI = True
+except ImportError:
+    HAVE_GI = False
+
 
 class FileClipboardTests(unittest.TestCase):
     """Copied files have to paste into Flatpak apps too, which read them
@@ -23,6 +29,7 @@ class FileClipboardTests(unittest.TestCase):
         self.assertEqual(payload, f"{clip.resolve().as_uri()}\r\n".encode())
         self.assertIn(b"My%20Clip%20%231.mp4", payload)
 
+    @unittest.skipUnless(HAVE_GI, "PyGObject is not installed")
     def test_each_registration_is_a_new_transfer_and_stop_all_ends_them(self) -> None:
         portal = file_clipboard.FileTransferPortal()
         bus = mock.Mock()
