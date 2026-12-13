@@ -329,8 +329,6 @@
     "expandHint": "Remplir la fenêtre (F, ou double-clic)",
     "shrinkHint": "Revenir à la taille normale (F, ou Échap)",
     "shareTitle": "Partager ce clip",
-    "shareHighQuality": "Haute qualité",
-    "shareCopyHint": "Cliquer pour copier",
     "keys": "Touches",
     "keysAria": "Touches utilisées pendant le clip",
     "playlist": "Playlist",
@@ -341,7 +339,6 @@
     "shareDragHint": "Glisse ce clip dans n'importe quelle conversation Discord pour l'envoyer",
     "sharePreparing": "Création d'une copie adaptée à Discord…",
     "shareDragFailed": "Impossible de préparer la copie pour Discord",
-    "shareCopyFile": "Copier le fichier",
     "shareDiscordSize": "Prêt pour Discord · {size}"
   },
   "trim": {

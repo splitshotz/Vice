@@ -327,14 +327,11 @@
     "noPlaylists": "No playlists yet. Make one with the + beside Playlists.",
     "share": "Share",
     "shareTitle": "Share this clip",
-    "shareHighQuality": "High quality",
-    "shareCopyHint": "Click to copy",
     "shareNoLink": "No share link yet. Turn on sharing in Settings.",
     "shareDragHeading": "Drag & drop",
     "shareDragHint": "Drag this clip into any Discord chat to upload it",
     "sharePreparing": "Sizing a copy for Discord…",
     "shareDragFailed": "Could not prepare the Discord copy",
-    "shareCopyFile": "Copy the file",
     "shareNewLink": "New link",
     "shareNewLinkConfirm": "Stop the old link?",
     "shareNewLinkDone": "New link ready",
@@ -357,7 +354,10 @@
     "shrink": "Back to normal size",
     "expandHint": "Fill the window (F, or double-click)",
     "shrinkHint": "Back to normal size (F, or Esc)",
-    "game": "Game"
+    "game": "Game",
+    "copyLink": "Copy link",
+    "localAccess": "Only on this network",
+    "publicAccess": "Anyone with the link"
   },
   "trim": {
     "saved": "Clip trimmed and saved",

@@ -13,6 +13,12 @@ const base = (size: number) => ({
   strokeLinejoin: 'round' as const,
 });
 
+export const IconChevronDown = ({size = 16}: IconProps) => (
+  <svg {...base(size)} aria-hidden="true">
+    <path d="m6 9 6 6 6-6" />
+  </svg>
+);
+
 export const IconHome = ({size = 18, className}: IconProps) => (
   <svg {...base(size)} className={className} aria-hidden="true">
     <path d="M3 10.5 12 3l9 7.5" />

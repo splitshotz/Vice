@@ -14,7 +14,7 @@ import {
   videoFailureMessage,
 } from '../lib/playback';
 import {clipTitle, imageTitle, type Clip, type Highlight} from '../lib/types';
-import {IconClose, IconExpand} from './Icons';
+import {IconChevronDown, IconClose, IconExpand} from './Icons';
 import {ContextMenu} from './ContextMenu';
 import {usePlaylistToggleItems} from '../state/playlistItems';
 import {GameTagModal} from './GameTagModal';
@@ -833,17 +833,27 @@ export function Viewer(props: ViewerProps) {
                 <button type="button" className="btn btn-quiet btn-sm" onClick={() => props.onTrim(clip)}>
                   {t('viewer.trim')}
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-quiet btn-sm"
-                  title={props.shareLabel}
-                  onClick={() => props.onShare(clip)}
-                  onContextMenu={e => {
-                    e.preventDefault();
-                    props.onShareMenu(clip);
-                  }}>
-                  {t('viewer.share')}
-                </button>
+                <span className="share-actions">
+                  <button
+                    type="button"
+                    className="btn btn-quiet btn-sm"
+                    title={props.shareLabel}
+                    onClick={() => props.onShare(clip)}
+                    onContextMenu={e => {
+                      e.preventDefault();
+                      props.onShareMenu(clip);
+                    }}>
+                    {t('viewer.share')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-quiet btn-sm"
+                    title={t('viewer.shareTitle')}
+                    aria-label={t('viewer.shareTitle')}
+                    onClick={() => props.onShareMenu(clip)}>
+                    <IconChevronDown />
+                  </button>
+                </span>
                 <button type="button" className="btn btn-quiet btn-sm" onClick={() => props.onReveal(clip)}>
                   {t('viewer.reveal')}
                 </button>
