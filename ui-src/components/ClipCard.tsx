@@ -184,6 +184,10 @@ export function ClipCard({
         ) : (
           <h3
             className="clip-name"
+            tabIndex={0}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && actions.onRename) setRenamingHere(true);
+            }}
             title={t('card.renameHint', {name: clipTitle(clip)})}
             onDoubleClick={() => actions.onRename && setRenamingHere(true)}>
             {clipTitle(clip)}

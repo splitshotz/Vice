@@ -164,8 +164,12 @@ export function useClipActions(shown?: readonly Clip[]): {actions: ClipActions; 
             },
             {id: 'copy-file', label: t('card.copyVideoShort'), onSelect: () => copyFile(menuClip)},
             {id: 'reveal', label: t('card.reveal'), onSelect: () => reveal(menuClip)},
-            ...(playlists.length ? [{id: 'sep-playlists', separator: true} as const] : []),
-            ...playlistItems(menuClip),
+            ...(playlists.length
+              ? [
+                  {id: 'sep-playlists', separator: true},
+                  {id: 'playlists', label: t('home.playlists'), group: playlistItems(menuClip)},
+                ]
+              : []),
             {id: 'sep-delete', separator: true},
             {
               id: 'delete',

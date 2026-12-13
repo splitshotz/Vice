@@ -8,6 +8,7 @@ export interface MenuItem {
   danger?: boolean;
   /** A rule between groups. Carries no label and cannot be chosen. */
   separator?: boolean;
+  group?: MenuItem[];
   onSelect?: () => void;
 }
 
@@ -79,6 +80,23 @@ export function ContextMenu({
 
   const choosable = items.filter(item => !item.separator);
 
+  const button = (item: MenuItem) => (
+    <button
+      key={item.id}
+      type="button"
+      className="ctx-item"
+      data-danger={item.danger || undefined}
+      role="menuitem"
+      disabled={item.disabled}
+      onClick={() => {
+        item.onSelect?.();
+        onClose();
+      }}>
+      <span className="ctx-mark">{item.mark ?? ''}</span>
+      <span>{item.label}</span>
+    </button>
+  );
+
   return (
     <div className="ctx-menu" ref={ref} style={{left: pos.x, top: pos.y}} role="menu">
       <p className="ctx-heading">{heading}</p>
@@ -107,21 +125,12 @@ export function ContextMenu({
         items.map(item =>
           item.separator ? (
             <div className="ctx-sep" key={item.id} role="separator" />
+          ) : item.group ? (
+            <div className="ctx-group" role="group" aria-label={item.label} key={item.id}>
+              {item.group.map(button)}
+            </div>
           ) : (
-            <button
-              key={item.id}
-              type="button"
-              className="ctx-item"
-              data-danger={item.danger || undefined}
-              role="menuitem"
-              disabled={item.disabled}
-              onClick={() => {
-                item.onSelect?.();
-                onClose();
-              }}>
-              <span className="ctx-mark">{item.mark ?? ''}</span>
-              <span>{item.label}</span>
-            </button>
+            button(item)
           ),
         )
       )}
