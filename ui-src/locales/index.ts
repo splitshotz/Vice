@@ -22,13 +22,13 @@ import es from "./es.json";
 
 export const LOCALES = {
   en,
-  "tr-TR": tr_TR,
-  "pl-PL": pl_PL,
   "de-DE": de_DE,
   es,
   fr,
   id,
+  "pl-PL": pl_PL,
   "pt-BR": pt_BR,
+  "tr-TR": tr_TR,
 } as const;
 
 export type LocaleName = keyof typeof LOCALES;
