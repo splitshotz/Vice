@@ -13,6 +13,11 @@ that pastes hands the key to the portal, which exports the files into its
 sandbox. Nautilus, Dolphin and Chromium itself copy files this way, and
 Chromium (so Electron apps such as Discord) reads it on paste.
 
+A transfer serves one paste: the portal closes it once the files are
+retrieved, which Chromium and GTK both rely on. So, like GTK, a fresh
+transfer is registered each time an app asks for the key, not once per copy,
+and pasting the same copy twice works.
+
 The transfer belongs to this process's session-bus connection, so the
 process that registers the files must also be the one that owns the
 clipboard. That is the native window, which is why this is used from the
@@ -48,16 +53,17 @@ def uri_list(paths: Iterable[Path]) -> bytes:
 
 
 class FileTransferPortal:
-    """Registers files with the File Transfer portal.
+    """Registers files with the File Transfer portal, one transfer per paste.
 
-    Only one transfer is kept: starting a new one stops the previous, since
-    copying something else replaces the clipboard that carried its key.
+    Transfers nobody redeemed are stopped when the clipboard gets a new copy
+    (see stop_all), since nothing can paste them any more.
     """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._bus = None
-        self._key: Optional[str] = None
+        self._keys: list[str] = []
+        self._available: Optional[bool] = None
 
     def _connect(self):
         if self._bus is None:
@@ -66,6 +72,33 @@ class FileTransferPortal:
             from gi.repository import Gio
             self._bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
         return self._bus
+
+    def available(self) -> bool:
+        """Whether the File Transfer portal answers on the session bus.
+        Checked once: the portal does not come and go within a session."""
+        with self._lock:
+            if self._available is None:
+                self._available = self._probe_locked()
+            return self._available
+
+    def _probe_locked(self) -> bool:
+        try:
+            import gi
+            gi.require_version("Gio", "2.0")
+            from gi.repository import Gio, GLib
+        except (ImportError, ValueError) as exc:
+            log.info("No PyGObject, so files are copied without the portal: %s", exc)
+            return False
+        try:
+            self._connect().call_sync(
+                _BUS_NAME, _OBJECT_PATH, "org.freedesktop.DBus.Properties", "Get",
+                GLib.Variant("(ss)", (_INTERFACE, "version")),
+                GLib.VariantType("(v)"), Gio.DBusCallFlags.NONE, _TIMEOUT_MS, None,
+            )
+            return True
+        except Exception as exc:
+            log.info("The File Transfer portal is not available: %s", exc)
+            return False
 
     def register(self, paths: list[Path]) -> Optional[str]:
         """Start a transfer for *paths* and return its key, or None when the
@@ -82,7 +115,6 @@ class FileTransferPortal:
                 return None
             try:
                 bus = self._connect()
-                self._stop_locked(bus, GLib, Gio)
                 # Read-only, and closed after the first paste: the same
                 # options Chromium uses when it copies files.
                 options = {
@@ -97,10 +129,11 @@ class FileTransferPortal:
                 key = reply.unpack()[0]
                 for start in range(0, len(paths), _FDS_PER_CALL):
                     self._add_files(bus, GLib, Gio, key, paths[start:start + _FDS_PER_CALL])
-                self._key = key
+                self._keys.append(key)
                 return key
             except Exception as exc:  # the plain URI list still gets copied
-                log.info("The File Transfer portal is not available: %s", exc)
+                log.info("The File Transfer portal could not register %s: %s",
+                         [p.name for p in paths], exc)
                 return None
 
     @staticmethod
@@ -121,27 +154,20 @@ class FileTransferPortal:
             None, Gio.DBusCallFlags.NONE, _TIMEOUT_MS, fd_list, None,
         )
 
-    def _stop_locked(self, bus, GLib, Gio) -> None:
-        key, self._key = self._key, None
-        if not key:
-            return
-        try:
-            bus.call_sync(
-                _BUS_NAME, _OBJECT_PATH, _INTERFACE, "StopTransfer",
-                GLib.Variant("(s)", (key,)),
-                None, Gio.DBusCallFlags.NONE, _TIMEOUT_MS, None,
-            )
-        except Exception:
-            # Already closed by a paste (autostop) or by the portal.
-            pass
-
-
-def clipboard_formats(paths: list[Path], portal: FileTransferPortal) -> dict[str, bytes]:
-    """Every MIME type to offer for *paths*: the URI list, plus the portal
-    key when the portal took the files."""
-    formats = {URI_LIST_MIME: uri_list(paths)}
-    key = portal.register(paths)
-    if key:
-        for mime in PORTAL_MIME_TYPES:
-            formats[mime] = key.encode()
-    return formats
+    def stop_all(self) -> None:
+        """Stop every transfer not redeemed yet. Blocking."""
+        with self._lock:
+            keys, self._keys = self._keys, []
+            if not keys or self._bus is None:
+                return
+            from gi.repository import Gio, GLib
+            for key in keys:
+                try:
+                    self._bus.call_sync(
+                        _BUS_NAME, _OBJECT_PATH, _INTERFACE, "StopTransfer",
+                        GLib.Variant("(s)", (key,)),
+                        None, Gio.DBusCallFlags.NONE, _TIMEOUT_MS, None,
+                    )
+                except Exception:
+                    # Already closed by a paste (autostop) or by the portal.
+                    pass

@@ -971,6 +971,42 @@ def _run_on_qt_thread(fn) -> bool:
     return True
 
 
+_file_mime_class = None
+_file_mime = None  # the copy on the clipboard, kept alive alongside Qt's reference
+
+
+def _file_mime_data_class():
+    """QMimeData that hands out a fresh File Transfer portal key each time an
+    app asks for one, the way GTK does. A transfer serves one paste, so a
+    key made once at copy time would let the clip be pasted only once."""
+    global _file_mime_class
+    if _file_mime_class is None:
+        from PyQt6.QtCore import QByteArray, QMimeData
+
+        class _FileMimeData(QMimeData):
+            def __init__(self, paths: list[Path], offer_portal: bool) -> None:
+                super().__init__()
+                self._paths = paths
+                self.setData(file_clipboard.URI_LIST_MIME,
+                             QByteArray(file_clipboard.uri_list(paths)))
+                if offer_portal:
+                    # Placeholders so the types are offered; retrieveData
+                    # fills them in when a paste asks.
+                    for mime_type in file_clipboard.PORTAL_MIME_TYPES:
+                        self.setData(mime_type, QByteArray())
+
+            def retrieveData(self, mime_type, preferred_type):
+                if mime_type in file_clipboard.PORTAL_MIME_TYPES:
+                    key = _file_portal.register(self._paths)
+                    log.debug("copy_files_to_clipboard: %s asked, key %s", mime_type,
+                              "registered" if key else "unavailable")
+                    return QByteArray(key.encode() if key else b"")
+                return super().retrieveData(mime_type, preferred_type)
+
+        _file_mime_class = _FileMimeData
+    return _file_mime_class
+
+
 def _copy_files_with_qt(paths: list[Path]) -> bool:
     """Own the clipboard with the files, as a file manager does: the URI
     list plus a File Transfer portal key, so sandboxed apps such as Flatpak
@@ -979,23 +1015,24 @@ def _copy_files_with_qt(paths: list[Path]) -> bool:
     if not paths or not all(p.is_file() for p in paths):
         return False
     try:
-        from PyQt6.QtCore import QByteArray, QMimeData
         from PyQt6.QtGui import QGuiApplication
     except ImportError:
         return False
     if QGuiApplication.instance() is None:
         return False
 
-    formats = file_clipboard.clipboard_formats(paths, _file_portal)
+    # Whatever the last copy registered can no longer be pasted.
+    _file_portal.stop_all()
+    offer_portal = _file_portal.available()
     done = threading.Event()
     copied: list[bool] = []
 
     def apply() -> None:
+        global _file_mime
         try:
-            mime = QMimeData()
-            for mime_type, data in formats.items():
-                mime.setData(mime_type, QByteArray(data))
+            mime = _file_mime_data_class()(paths, offer_portal)
             QGuiApplication.clipboard().setMimeData(mime)
+            _file_mime = mime
             copied.append(True)
         except Exception:
             log.exception("Could not put the files on the clipboard")
@@ -1004,7 +1041,8 @@ def _copy_files_with_qt(paths: list[Path]) -> bool:
 
     if not _run_on_qt_thread(apply) or not done.wait(5.0):
         return False
-    log.debug("copy_files_to_clipboard: %s as %s", [p.name for p in paths], list(formats))
+    log.debug("copy_files_to_clipboard: %s, portal %s",
+              [p.name for p in paths], "offered" if offer_portal else "unavailable")
     return bool(copied)
 
 
