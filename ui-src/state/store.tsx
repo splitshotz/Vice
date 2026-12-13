@@ -29,21 +29,14 @@ import type {
 } from '../lib/types';
 import {t} from '../lib/i18n';
 
-/**
- * What the status island is showing. `ambient` is the standing state of the
- * recorder; `event` is a transient that takes over for a few seconds and then
- * hands back. Keeping them separate is what lets a clip-saved notice appear
- * without losing track of the fact that a session is still running.
- */
-export type IslandTone = 'neutral' | 'accent' | 'live' | 'error';
+export type StatusTone = 'neutral' | 'accent' | 'live' | 'error';
 
-export interface IslandEvent {
+export interface StatusEvent {
   id: number;
   kind: 'saving' | 'saved' | 'error' | 'info';
   title: string;
   detail?: string;
-  tone: IslandTone;
-  /** How long it holds the island before the ambient state returns. */
+  tone: StatusTone;
   holdMs: number;
 }
 
@@ -71,7 +64,7 @@ interface State {
   customAccent: string | null;
   /** Colours matugen wrote for Vice, when it has (#295). */
   matugen: Record<string, string> | null;
-  event: IslandEvent | null;
+  event: StatusEvent | null;
   sessionStartedAt: number | null;
   dismissed: BannerId[];
   /** Bumped whenever the editor should reload its project from the daemon. */
@@ -141,7 +134,7 @@ type Action =
   | {type: 'setClips'; clips: Clip[]}
   | {type: 'setImages'; images: Image[]}
   | {type: 'setPlaylists'; playlists: Playlist[]}
-  | {type: 'event'; event: Omit<IslandEvent, 'id'>}
+  | {type: 'event'; event: Omit<StatusEvent, 'id'>}
   | {type: 'clearEvent'; id: number}
   | {type: 'dismiss'; banner: BannerId}
   | {type: 'clearUpdate'}
@@ -153,7 +146,7 @@ function sessionStart(status: Status): number | null {
   return status.session_active ? Date.now() - (status.session_elapsed ?? 0) * 1000 : null;
 }
 
-function withEvent(state: State, event: Omit<IslandEvent, 'id'>): State {
+function withEvent(state: State, event: Omit<StatusEvent, 'id'>): State {
   return {...state, event: {...event, id: ++eventSeq}};
 }
 
@@ -287,7 +280,7 @@ function reduceWs(state: State, msg: WsMessage): State {
         : [msg.image, ...state.images];
       const next = {...state, images};
       // An annotation or a rename updates a picture already on screen. Only a
-      // genuinely new one is worth taking the island over.
+      // genuinely new one warrants a notice.
       return existing
         ? next
         : withEvent(next, {
@@ -472,7 +465,7 @@ interface Store {
   refreshClips: () => Promise<void>;
   refreshImages: () => Promise<void>;
   refreshPlaylists: () => Promise<void>;
-  notify: (event: Omit<IslandEvent, 'id'>) => void;
+  notify: (event: Omit<StatusEvent, 'id'>) => void;
   saveConfig: (
     patch: Record<string, Record<string, unknown>>,
   ) => Promise<{applied?: boolean; warning?: string; restart_required?: boolean}>;
@@ -550,7 +543,7 @@ export function StoreProvider({children}: {children: ReactNode}) {
     dispatch({type: 'ws', msg});
   }), []);
 
-  // Transient island events expire on their own.
+  // Notices expire on their own.
   useEffect(() => {
     if (!state.event) return;
     const {id, holdMs} = state.event;
@@ -589,7 +582,7 @@ export function StoreProvider({children}: {children: ReactNode}) {
     dispatch({type: 'setPlaylists', playlists: await api.playlists()});
   }, []);
 
-  const notify = useCallback((event: Omit<IslandEvent, 'id'>) => {
+  const notify = useCallback((event: Omit<StatusEvent, 'id'>) => {
     dispatch({type: 'event', event});
   }, []);
 

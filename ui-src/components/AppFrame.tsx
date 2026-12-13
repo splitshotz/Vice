@@ -9,7 +9,7 @@ import {UpdateNotice} from './UpdateNotice';
 import {IconMinimize, IconPower} from './Icons';
 import {useStore} from '../state/store';
 import {SideNav} from './SideNav';
-import {StatusIsland} from './StatusIsland';
+import {StatusBar} from './StatusBar';
 import {Banners} from './Banners';
 import {t} from '../lib/i18n';
 
@@ -26,7 +26,6 @@ const MELT = 32;
  */
 export function AppFrame({children}: {children: ReactNode}) {
   const {state} = useStore();
-  // Both of these screens have their own controls in the bottom right.
   const quitHidden = state.view === 'editor' || state.view === 'settings';
   const [tutorial, setTutorial] = useState(false);
   const [updateOpen, setUpdateOpen] = useState(false);
@@ -96,12 +95,16 @@ export function AppFrame({children}: {children: ReactNode}) {
         onShowWhatsNew={notedVersion ? () => setWhatsNew(notedVersion) : undefined}
       />
       <Melt />
-      <div className="frame-content" data-native={IS_NATIVE || undefined}>
-        <Banners />
-        {children}
+      <div className="frame-main">
+        <div className="frame-content">
+          <Banners />
+          {children}
+        </div>
+        <footer className="frame-footer">
+          <StatusBar />
+          {IS_NATIVE && !quitHidden ? <QuitRow /> : null}
+        </footer>
       </div>
-      <StatusIsland />
-      {IS_NATIVE ? <QuitRow hidden={quitHidden} /> : null}
       <Tutorial open={tutorial} onClose={() => setTutorial(false)} />
       <UpdateNotice forceOpen={updateOpen} onClose={() => setUpdateOpen(false)} />
       <WhatsNew version={whatsNew} open={whatsNew !== null} onClose={closeWhatsNew} />
@@ -163,9 +166,9 @@ function MeltArc() {
  * Native only. Closing the window leaves the daemon recording, which is the
  * point, so the two outcomes are named rather than left to a close button.
  */
-function QuitRow({hidden}: {hidden: boolean}) {
+function QuitRow() {
   return (
-    <div className="quit-row" data-hidden={hidden || undefined} aria-hidden={hidden}>
+    <div className="quit-row">
       <button type="button" className="quit-btn" onClick={keepRunning}>
         <IconMinimize size={14} />
         <span>{t('frame.minimize')}</span>
