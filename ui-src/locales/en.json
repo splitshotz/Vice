@@ -1003,6 +1003,16 @@
     "title": "What's new in Vice {version}",
     "close": "Got it",
     "thanks": "Thanks to {names} for their work on this release.",
+    "v2_20_0": {
+      "languages": {
+        "title": "Spanish, Turkish and Polish",
+        "body": "Pick a language under Settings, Appearance. Turkish and Polish are just started, so most of their text is still English."
+      },
+      "nitro": {
+        "title": "1 GB for Nitro",
+        "body": "Discord raised Nitro uploads to 1 GB, and the Nitro size for Discord copies follows."
+      }
+    },
     "v2_19_0": {
       "soundTest": {
         "title": "Test your own sounds",
@@ -1014,7 +1024,7 @@
       },
       "discordSize": {
         "title": "Discord copies for Nitro",
-        "body": "Pick 50 or 500 MB under Settings, Sharing."
+        "body": "Pick your Nitro size under Settings, Sharing."
       },
       "newLink": {
         "title": "Take a link back",
