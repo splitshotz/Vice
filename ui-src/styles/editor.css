@@ -1151,6 +1151,11 @@
 }
 
 @media (max-width: 900px) {
+  .ed-preview {
+    /* Video layers must stay behind the open library. */
+    isolation: isolate;
+  }
+
   .ed-transport .ed-library-toggle {
     display: inline-flex;
   }
