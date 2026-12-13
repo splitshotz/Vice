@@ -38,6 +38,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 from . import __version__
+from . import file_clipboard
 from .runtime import (VICE_FLATPAK_ID, actual_home_dir, claim_daemon_lock,
                       daemon_is_running, in_vice_flatpak,
                       normalize_runtime_environment, systemd_unit_loaded)
@@ -934,6 +935,79 @@ def _patch_pywebview_qt_permissions() -> None:
     QWebEnginePage.setFeaturePermission = _patched
 
 
+_file_portal = file_clipboard.FileTransferPortal()
+_qt_invoker = None
+
+
+def _run_on_qt_thread(fn) -> bool:
+    """Run *fn* on the Qt GUI thread, or return False when the window is not
+    Qt. pywebview calls bridge methods on worker threads, and the clipboard
+    belongs to the GUI thread."""
+    global _qt_invoker
+    try:
+        from PyQt6.QtCore import QObject, Qt, pyqtSignal, pyqtSlot
+        from PyQt6.QtGui import QGuiApplication
+    except ImportError:
+        return False
+    app = QGuiApplication.instance()
+    if app is None:
+        return False
+    if _qt_invoker is None:
+        class _Invoker(QObject):
+            call = pyqtSignal(object)
+
+            def __init__(self) -> None:
+                super().__init__()
+                self.call.connect(self.run, Qt.ConnectionType.QueuedConnection)
+
+            @pyqtSlot(object)
+            def run(self, task) -> None:
+                task()
+
+        invoker = _Invoker()
+        invoker.moveToThread(app.thread())
+        _qt_invoker = invoker
+    _qt_invoker.call.emit(fn)
+    return True
+
+
+def _copy_files_with_qt(paths: list[Path]) -> bool:
+    """Own the clipboard with the files, as a file manager does: the URI
+    list plus a File Transfer portal key, so sandboxed apps such as Flatpak
+    Discord can read them too. False when this window cannot do it, and the
+    caller falls back to the daemon's copy."""
+    if not paths or not all(p.is_file() for p in paths):
+        return False
+    try:
+        from PyQt6.QtCore import QByteArray, QMimeData
+        from PyQt6.QtGui import QGuiApplication
+    except ImportError:
+        return False
+    if QGuiApplication.instance() is None:
+        return False
+
+    formats = file_clipboard.clipboard_formats(paths, _file_portal)
+    done = threading.Event()
+    copied: list[bool] = []
+
+    def apply() -> None:
+        try:
+            mime = QMimeData()
+            for mime_type, data in formats.items():
+                mime.setData(mime_type, QByteArray(data))
+            QGuiApplication.clipboard().setMimeData(mime)
+            copied.append(True)
+        except Exception:
+            log.exception("Could not put the files on the clipboard")
+        finally:
+            done.set()
+
+    if not _run_on_qt_thread(apply) or not done.wait(5.0):
+        return False
+    log.debug("copy_files_to_clipboard: %s as %s", [p.name for p in paths], list(formats))
+    return bool(copied)
+
+
 def _close_window_after_bridge(win) -> None:
     """Let pywebview return the JS call before tearing down its event loop."""
     caller = threading.current_thread()
@@ -1009,6 +1083,16 @@ def _run_webview(url: str) -> None:
             except Exception:
                 # Logging the failure to log would be the same failure.
                 pass
+
+        def copy_files_to_clipboard(self, paths: list) -> bool:
+            """Copy files the way a file manager does, so they paste into
+            sandboxed apps too. Invoked from JS as
+            window.pywebview.api.copy_files_to_clipboard([path, ...])."""
+            try:
+                return _copy_files_with_qt([Path(str(p)) for p in paths or []])
+            except Exception:
+                log.exception("copy_files_to_clipboard failed")
+                return False
 
         def copy_to_clipboard(self, text: str) -> bool:
             """Copy `text` to the system clipboard via wl-copy / xclip / xsel.

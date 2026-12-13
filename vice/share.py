@@ -1235,6 +1235,7 @@ class ShareServer:
         r.add_post("/api/clips/{slug}/reveal",            self._api_reveal)
         r.add_post("/api/clips/{slug}/open",              self._api_open)
         r.add_post("/api/clips/{slug}/copy-file",         self._api_copy_file)
+        r.add_get("/api/clips/{slug}/clipboard-file",     self._api_clipboard_file)
         r.add_post("/api/clips/{slug}/share-link",        self._api_new_share_link)
         r.add_get("/api/clips/{slug}/discord",            self._api_discord_copy)
         r.add_post("/api/clips/{slug}/frame",             self._api_save_frame)
@@ -2345,9 +2346,9 @@ class ShareServer:
         await self._broadcast_share_links()
         return web.json_response({"ok": True, "share_url": self.share_url(slug)})
 
-    async def _api_copy_file(self, req: web.Request) -> web.Response:
-        """Put the clip file itself on the clipboard so it can be pasted
-        straight into Discord instead of shared as a link (#117).
+    async def _file_to_copy(self, req: web.Request) -> Path | web.Response:
+        """The file a copy of this clip puts on the clipboard, or the JSON
+        error to answer with.
 
         With ``?discord=1`` the file is the Discord-sized copy, built first if
         it does not exist yet. That is what the Share button copies when the
@@ -2367,8 +2368,32 @@ class ShareServer:
                 return web.json_response(
                     {"ok": False, "error": "Could not build a Discord-sized copy"})
             path = copy_path
+        return path.resolve()
 
-        uri = path.resolve().as_uri()
+    async def _api_clipboard_file(self, req: web.Request) -> web.Response:
+        """Where the file to copy is, for the native window to put on the
+        clipboard itself. Only the window can offer it through the File
+        Transfer portal, which sandboxed apps such as Flatpak Discord need,
+        because the portal transfer lives as long as the clipboard owner."""
+        path = await self._file_to_copy(req)
+        if isinstance(path, web.Response):
+            return path
+        return web.json_response({"ok": True, "path": str(path)})
+
+    async def _api_copy_file(self, req: web.Request) -> web.Response:
+        """Put the clip file itself on the clipboard so it can be pasted
+        straight into Discord instead of shared as a link (#117).
+
+        This is the fallback for when there is no native window to do it
+        (see _api_clipboard_file): wl-copy and xclip offer one type each, so
+        the copy carries only the file path, which apps in a Flatpak sandbox
+        cannot open.
+        """
+        path = await self._file_to_copy(req)
+        if isinstance(path, web.Response):
+            return path
+
+        uri = path.as_uri()
         # Chromium and Electron read pasted files from text/uri-list. Both
         # tools keep owning the selection in the background after forking,
         # so the clipboard survives this request returning.

@@ -1,3 +1,4 @@
+import {canCopyFilesNatively, copyFilesNatively} from './clipboard';
 import type {Clip, Config, Highlight, Image, Playlist, Status} from './types';
 
 /**
@@ -75,10 +76,22 @@ export const api = {
    * Put the clip file on the clipboard, or its Discord-sized copy, which is
    * built first if it does not exist yet. The daemon answers 200 with
    * `ok: false` when there is no clipboard tool, so that has to throw too.
+   *
+   * The native window copies the file itself when it can: only it can add
+   * the File Transfer portal handoff that Flatpak apps such as Discord need
+   * to read the file. The daemon's copy carries the bare path.
    */
   copyClipFile: async (slug: string, opts: {discord?: boolean} = {}) => {
+    const query = opts.discord ? '?discord=1' : '';
+    if (canCopyFilesNatively()) {
+      const located = await request<{ok?: boolean; error?: string; path?: string}>(
+        `/api/clips/${enc(slug)}/clipboard-file${query}`,
+      );
+      if (located?.ok === false) throw new Error(located.error);
+      if (located?.path && (await copyFilesNatively([located.path]))) return;
+    }
     const result = await post<{ok?: boolean; error?: string}>(
-      `/api/clips/${enc(slug)}/copy-file${opts.discord ? '?discord=1' : ''}`,
+      `/api/clips/${enc(slug)}/copy-file${query}`,
     );
     if (result?.ok === false) throw new Error(result.error);
   },

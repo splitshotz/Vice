@@ -1,7 +1,36 @@
 import {IS_NATIVE} from './env';
 
 interface ClipboardBridge {
-  api?: {copy_to_clipboard?: (text: string) => Promise<boolean>};
+  api?: {
+    copy_to_clipboard?: (text: string) => Promise<boolean>;
+    copy_files_to_clipboard?: (paths: string[]) => Promise<boolean>;
+  };
+}
+
+function nativeBridge(): ClipboardBridge['api'] | undefined {
+  if (!IS_NATIVE) return undefined;
+  return (window as unknown as {pywebview?: ClipboardBridge}).pywebview?.api;
+}
+
+/** Whether the native window can put files on the clipboard itself. */
+export function canCopyFilesNatively(): boolean {
+  return Boolean(nativeBridge()?.copy_files_to_clipboard);
+}
+
+/**
+ * Copy files the way a file manager does, through the native window, so
+ * they also paste into sandboxed apps such as Flatpak Discord. False when
+ * the window could not, and the caller should fall back.
+ */
+export async function copyFilesNatively(paths: string[]): Promise<boolean> {
+  const copy = nativeBridge()?.copy_files_to_clipboard;
+  if (!copy || paths.length === 0) return false;
+  try {
+    return Boolean(await copy(paths));
+  } catch (err) {
+    console.warn('Native file copy failed, falling back', err);
+    return false;
+  }
 }
 
 /**
