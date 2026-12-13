@@ -27,6 +27,7 @@ export function isEffectsMode(value: unknown): value is EffectsMode {
 
 let measured: 'full' | 'reduced' | null = null;
 let probing = false;
+let activeMode: EffectsMode = 'auto';
 const listeners = new Set<() => void>();
 
 export function subscribeEffects(fn: () => void): () => void {
@@ -50,6 +51,7 @@ export function effectsNote(mode: EffectsMode): string {
 }
 
 export function applyEffects(mode: EffectsMode): void {
+  activeMode = mode;
   document.documentElement.classList.toggle('perf-low', effectsReduced(mode));
   if (mode === 'auto' && measured === null) probeEffects();
 }
@@ -90,6 +92,8 @@ function probeEffects(): void {
     const median = gaps[gaps.length >> 1];
     measured = median > SLOW_FRAME_MS ? 'reduced' : 'full';
     probing = false;
+    // A manual choice made while sampling still takes precedence.
+    if (activeMode === 'auto') applyEffects(activeMode);
     console.debug(`compositor probe: median frame ${median.toFixed(1)}ms, effects ${measured}`);
     listeners.forEach(fn => fn());
   };

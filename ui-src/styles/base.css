@@ -147,18 +147,12 @@ body {
   }
 }
 
-/* The ambient wash. What is left of the old drifting glow orbs: one static,
-   accent-derived radial that sits behind everything and never animates, so
-   there is nothing here for the effects probe to measure. */
 .vice-ambient {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background:
-    radial-gradient(120% 90% at 50% 0%, var(--vice-ambient) 0%, transparent 62%),
-    var(--vice-bg);
-  opacity: 0.72;
+  background: var(--vice-bg);
 }
 
 .vice-app {
@@ -321,12 +315,6 @@ body {
   background: transparent;
 }
 
-/* Reduced effects: the ambient wash goes and motion is cut to what is needed
-   to show a state change, on the machines the probe found cannot afford it. */
-.perf-low .vice-ambient {
-  display: none;
-}
-
 .perf-low *,
 .perf-low *::before,
 .perf-low *::after {
@@ -358,7 +346,6 @@ body {
   }
 }
 
-.frame-content > .home,
 .frame-content > .clips,
 .frame-content > .settings,
 .frame-content > .editor,

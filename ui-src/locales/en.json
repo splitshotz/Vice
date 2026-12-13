@@ -55,9 +55,6 @@
     }
   },
   "home": {
-    "greetingMorning": "Good morning",
-    "greetingAfternoon": "Good afternoon",
-    "greetingEvening": "Good evening",
     "quickSettings": "Quick settings",
     "storage": "Storage",
     "diskFree": "Free space",
@@ -121,10 +118,10 @@
     "restartTitle": "Restart Vice to finish",
     "restartBody": "That setting is saved. It takes effect when Vice restarts.",
     "gotIt": "Got it",
-    "clipHint": "Press {hotkey} to save the last {duration}. Double-tap to start a session.",
     "saveLast": "Save last {duration}",
     "sessions": "Sessions",
-    "noHighlights": "Press {hotkey} outside a session to save a short clip."
+    "noHighlights": "Press {hotkey} outside a session to save a short clip.",
+    "sessionKey": "Double-tap {key} for a session"
   },
   "card": {
     "unreadable": "Unreadable",

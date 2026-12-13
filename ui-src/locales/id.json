@@ -52,9 +52,6 @@
     }
   },
   "home": {
-    "greetingMorning": "Selamat pagi",
-    "greetingAfternoon": "Selamat siang",
-    "greetingEvening": "Selamat malam",
     "quickSettings": "Pengaturan cepat",
     "storage": "Penyimpanan",
     "diskFree": "Ruang kosong",

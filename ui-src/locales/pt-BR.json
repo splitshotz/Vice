@@ -51,9 +51,6 @@
     }
   },
   "home": {
-    "greetingMorning": "Bom dia",
-    "greetingAfternoon": "Boa tarde",
-    "greetingEvening": "Boa noite",
     "quickSettings": "Configurações rápidas",
     "storage": "Armazenamento",
     "diskFree": "Espaço disponível",

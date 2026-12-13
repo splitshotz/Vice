@@ -40,31 +40,3 @@ export function Tile({
     </button>
   );
 }
-
-/** A tile that runs an action instead of holding a state. */
-export function ActionTile({
-  label,
-  icon,
-  onClick,
-  disabled,
-}: {
-  label: string;
-  icon: ReactNode;
-  onClick: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      className="tile tile-action"
-      onClick={onClick}
-      disabled={disabled}
-      title={label}
-      aria-label={label}>
-      <span className="tile-badge" aria-hidden="true">
-        {icon}
-      </span>
-      <span className="tile-action-label">{label}</span>
-    </button>
-  );
-}

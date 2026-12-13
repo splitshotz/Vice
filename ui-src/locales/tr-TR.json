@@ -55,9 +55,6 @@
     }
   },
   "home": {
-    "greetingMorning": "Günaydın",
-    "greetingAfternoon": "Tünaydın",
-    "greetingEvening": "İyi akşamlar",
     "quickSettings": "Hızlı ayarlar",
     "storage": "Depolama",
     "diskFree": "Boş alan",

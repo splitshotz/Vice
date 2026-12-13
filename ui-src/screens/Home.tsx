@@ -10,9 +10,10 @@ import {copyToClipboard} from '../lib/clipboard';
 import {formatBytes, formatDuration, relativeTime} from '../lib/format';
 import {gameCaptureBlocked} from '../lib/gameCapture';
 import {GsrSetup, needsGsrSetup} from '../components/GsrSetup';
+import {KineticTitle} from '../components/KineticTitle';
 import {t, tNode} from '../lib/i18n';
 import {ClipCard} from '../components/ClipCard';
-import {Tile, ActionTile} from '../components/Tile';
+import {Tile} from '../components/Tile';
 import {Modal} from '../components/Modal';
 import {IconPlaylist, IconSettings} from '../components/Icons';
 
@@ -25,7 +26,9 @@ const COOKIE = (() => {
   for (let i = 0; i < 96; i++) {
     const angle = (i / 96) * Math.PI * 2;
     const radius = 46 + 4 * Math.cos(angle * 12);
-    points.push(`${(50 + radius * Math.cos(angle)).toFixed(2)} ${(50 + radius * Math.sin(angle)).toFixed(2)}`);
+    points.push(
+      `${(50 + radius * Math.cos(angle)).toFixed(2)} ${(50 + radius * Math.sin(angle)).toFixed(2)}`,
+    );
   }
   return `M${points.join('L')}Z`;
 })();
@@ -37,13 +40,6 @@ function tunnelHost(url: string): string {
   } catch {
     return url;
   }
-}
-
-function greeting(): string {
-  const hour = new Date().getHours();
-  if (hour < 12) return t('home.greetingMorning');
-  if (hour < 18) return t('home.greetingAfternoon');
-  return t('home.greetingEvening');
 }
 
 export function Home() {
@@ -64,11 +60,11 @@ export function Home() {
   const gameCaptureBlock = gameCaptureBlocked(status);
 
   const sessions = useMemo(() => clips.filter(isSession).slice(0, 3), [clips]);
-  const recent = useMemo(() => clips.filter(clip => !isSession(clip)).slice(0, 10), [clips]);
+  const recent = useMemo(() => clips.filter((clip) => !isSession(clip)).slice(0, 7), [clips]);
   const mostViewed = useMemo(
     () =>
       clips
-        .filter(c => (c.views ?? 0) > 0)
+        .filter((c) => (c.views ?? 0) > 0)
         .sort((a, b) => (b.views ?? 0) - (a.views ?? 0))
         .slice(0, 5),
     [clips],
@@ -94,7 +90,13 @@ export function Home() {
     try {
       const result = await saveConfig(patch);
       if (result.applied === false && result.warning) {
-        notify({kind: 'error', title: t('home.savedNotApplied'), detail: result.warning, tone: 'error', holdMs: 8000});
+        notify({
+          kind: 'error',
+          title: t('home.savedNotApplied'),
+          detail: result.warning,
+          tone: 'error',
+          holdMs: 8000,
+        });
       } else {
         onOk(result);
       }
@@ -151,9 +153,17 @@ export function Home() {
   };
 
   const saveClip = () => {
-    void api.triggerClip().catch((err: Error) =>
-      notify({kind: 'error', title: t('home.errSaveClip'), detail: err.message, tone: 'error', holdMs: 7000}),
-    );
+    void api
+      .triggerClip()
+      .catch((err: Error) =>
+        notify({
+          kind: 'error',
+          title: t('home.errSaveClip'),
+          detail: err.message,
+          tone: 'error',
+          holdMs: 7000,
+        }),
+      );
   };
 
   const micTile = (
@@ -233,18 +243,13 @@ export function Home() {
       className="tile tile-readout"
       onClick={copyTunnel}
       disabled={!tunnelUrl}
-      aria-label={tunnelUrl ? t('home.copyPublicLink') : t('home.noPublicLinkYet')}>
+      aria-label={tunnelUrl ? t('home.copyPublicLink') : t('home.noPublicLinkYet')}
+    >
       <span className="tile-badge" aria-hidden="true">
         <LinkIcon />
       </span>
       <span className="tile-text">
-        <b>
-          {tunnelUrl
-            ? tunnelHost(tunnelUrl)
-            : tunnelOn
-              ? t('home.connecting')
-              : t('home.localOnly')}
-        </b>
+        <b>{tunnelUrl ? tunnelHost(tunnelUrl) : tunnelOn ? t('home.connecting') : t('home.localOnly')}</b>
         <span className="tile-mono">
           {tunnelUrl
             ? t('home.tapToCopy')
@@ -255,14 +260,6 @@ export function Home() {
       </span>
     </button>
   );
-  const settingsTile = (
-    <ActionTile
-      label={t('home.settings')}
-      icon={<IconSettings size={19} />}
-      onClick={() => dispatch({type: 'setView', view: 'settings'})}
-    />
-  );
-
   const seeAll = () => {
     dispatch({type: 'setSearch', query: ''});
     dispatch({type: 'setView', view: 'clips', playlistId: null});
@@ -270,96 +267,105 @@ export function Home() {
 
   if (needsGsrSetup(status, state.gsrInstall)) return <GsrSetup />;
 
+  const shortcut = (
+    <button
+      className="open-config"
+      title={t('home.settings')}
+      aria-label={t('home.settings')}
+      onClick={() => dispatch({type: 'setView', view: 'settings'})}
+    >
+      <IconSettings size={22} />
+    </button>
+  );
+  const save = (
+    <button className="take" type="button" onClick={saveClip}>
+      <span className="save-icon" aria-hidden="true">
+        <svg className="cookie" viewBox="0 0 100 100">
+          <path d={COOKIE} />
+        </svg>
+        <ClipIcon size={24} />
+      </span>
+      <span className="save-text">
+        <b>
+          {tNode('home.saveLast', {
+            duration: <span key="duration">{formatDuration(clipDuration, true)}</span>,
+          })}
+        </b>
+        <span>{t('home.sessionKey', {key: hotkey})}</span>
+      </span>
+      <kbd>{hotkey}</kbd>
+    </button>
+  );
+
   return (
     <div className="home">
-      <header className="home-hero">
-        <div>
-          <h1>{greeting()}</h1>
-          <p>
-            {tNode('home.clipHint', {
-              duration: <b key="d">{formatDuration(clipDuration, true)}</b>,
-              hotkey: <kbd key="k">{hotkey}</kbd>,
-            })}
-          </p>
-        </div>
-        {settingsTile}
-      </header>
-
-      <section className="tiles" aria-label={t('home.quickSettings')}>
-        <button type="button" className="rail-save" onClick={saveClip}>
-          <span className="rail-save-burst" aria-hidden="true">
-            <svg viewBox="0 0 100 100"><path d={COOKIE} /></svg>
-            <ClipIcon size={22} />
-          </span>
-          <span className="rail-save-label">
-            {t('home.saveLast', {duration: formatDuration(clipDuration, true)})}
-          </span>
-          <kbd>{hotkey}</kbd>
-        </button>
+      <div className="home-reels lead">
+        <ClipRow
+          title={t('home.recentClips')}
+          action={{label: t('home.seeAll'), onClick: seeAll}}
+          tools={
+            <div className="tools">
+              {save}
+              {shortcut}
+            </div>
+          }
+          clips={recent}
+          recentNew={recentNew}
+          actions={actions}
+          empty={sessions.length ? t('home.noHighlights', {hotkey}) : t('home.emptyReel', {hotkey})}
+        />
+      </div>
+      <section className="switches" aria-label={t('home.quickSettings')}>
         {gameCaptureTile}
         {micTile}
         {audioTile}
         {linkTile}
         {readoutTile}
       </section>
+      <aside className="home-library">
+        {playlists.length > 0 ? (
+          <section className="home-section">
+            <div className="home-section-head">
+              <h2>{t('home.playlists')}</h2>
+            </div>
+            <div className="playlist-row">
+              {playlists.map((playlist) => (
+                <PlaylistChip
+                  key={playlist.id}
+                  playlist={playlist}
+                  onOpen={() => dispatch({type: 'setView', view: 'clips', playlistId: playlist.id})}
+                  onDone={(message, tone) =>
+                    notify({
+                      kind: tone === 'error' ? 'error' : 'info',
+                      title: message,
+                      tone,
+                      holdMs: tone === 'error' ? 7000 : 3000,
+                    })
+                  }
+                />
+              ))}
+            </div>
+          </section>
+        ) : null}
 
-      <div className="home-columns">
-        <div className="home-reels">
-          <ClipRow
-            title={t('home.recentClips')}
-            action={{label: t('home.seeAll'), onClick: seeAll}}
-            clips={recent}
-            recentNew={recentNew}
-            actions={actions}
-            empty={sessions.length ? t('home.noHighlights', {hotkey}) : t('home.emptyReel', {hotkey})}
-          />
+        {sessions.length > 0 ? (
+          <ClipRow title={t('home.sessions')} clips={sessions} recentNew={recentNew} actions={actions} />
+        ) : null}
 
-          {mostViewed.length > 0 ? (
-            <ClipRow title={t('home.mostViewed')} clips={mostViewed} recentNew={recentNew} actions={actions} />
-          ) : null}
-        </div>
-        <aside className="home-library">
-          {playlists.length > 0 ? (
-            <section className="home-section">
-              <div className="home-section-head">
-                <h2>{t('home.playlists')}</h2>
-              </div>
-              <div className="playlist-row">
-                {playlists.map(playlist => (
-                  <PlaylistChip
-                    key={playlist.id}
-                    playlist={playlist}
-                    onOpen={() => dispatch({type: 'setView', view: 'clips', playlistId: playlist.id})}
-                    onDone={(message, tone) =>
-                      notify({
-                        kind: tone === 'error' ? 'error' : 'info',
-                        title: message,
-                        tone,
-                        holdMs: tone === 'error' ? 7000 : 3000,
-                      })
-                    }
-                  />
-                ))}
-              </div>
-            </section>
-          ) : null}
+        <HomeImages />
+        <RailStorage />
+      </aside>
 
-          {sessions.length > 0 ? (
-            <ClipRow title={t('home.sessions')} clips={sessions} recentNew={recentNew} actions={actions} />
-          ) : null}
-
-          <HomeImages />
-          <RailStorage />
-        </aside>
+      <div className="home-reels popular">
+        {mostViewed.length > 0 ? (
+          <ClipRow title={t('home.mostViewed')} clips={mostViewed} recentNew={recentNew} actions={actions} />
+        ) : null}
       </div>
 
       <OverlayPortal>
         {overlays}
 
-        <Modal
-          open={wfMicPrompt}
-          title={t('home.wfMicTitle')}
-          onClose={() => setWfMicPrompt(false)}>
+        <Modal open={wfMicPrompt} title={t('home.wfMicTitle')} onClose={() => setWfMicPrompt(false)}>
           <p>{t('home.wfMicBody')}</p>
           <div className="choice-list">
             <button
@@ -368,7 +374,8 @@ export function Home() {
               onClick={() => {
                 setWfMicPrompt(false);
                 void setMic(true, 'backend_fallback');
-              }}>
+              }}
+            >
               <b>{t('home.wfMicBothLabel')}</b>
               <span>{t('home.wfMicBothHelp')}</span>
             </button>
@@ -378,17 +385,15 @@ export function Home() {
               onClick={() => {
                 setWfMicPrompt(false);
                 void setMic(true, 'mic_only');
-              }}>
+              }}
+            >
               <b>{t('home.wfMicOnlyLabel')}</b>
               <span>{t('home.wfMicOnlyHelp')}</span>
             </button>
           </div>
         </Modal>
 
-        <Modal
-          open={manualCopy !== null}
-          title={t('home.copyLinkTitle')}
-          onClose={() => setManualCopy(null)}>
+        <Modal open={manualCopy !== null} title={t('home.copyLinkTitle')} onClose={() => setManualCopy(null)}>
           <p>{t('home.copyLinkBody')}</p>
           <textarea className="manual-copy" readOnly value={manualCopy ?? ''} rows={3} />
         </Modal>
@@ -401,7 +406,8 @@ export function Home() {
             <button type="button" className="btn" onClick={() => setRestartNeeded(false)}>
               {t('home.gotIt')}
             </button>
-          }>
+          }
+        >
           <p>{t('home.restartBody')}</p>
         </Modal>
       </OverlayPortal>
@@ -438,9 +444,10 @@ function RailStorage() {
             used: formatBytes(used),
             total: formatBytes(total),
             library: formatBytes(library),
-          })}>
+          })}
+        >
           <span className="rail-meter-fill" style={{width: `${(used / total) * 100}%`}} />
-          <span className="rail-meter-vice" style={{width: `${Math.min(library, total) / total * 100}%`}} />
+          <span className="rail-meter-vice" style={{width: `${(Math.min(library, total) / total) * 100}%`}} />
         </div>
       ) : null}
       <dl className="rail-stats">
@@ -481,7 +488,8 @@ function PlaylistChip({
       data-received={drop.caught || undefined}
       style={playlist.color1 ? ({'--chip': playlist.color1} as React.CSSProperties) : undefined}
       onClick={onOpen}
-      {...drop.props}>
+      {...drop.props}
+    >
       <span className="playlist-chip-mark" aria-hidden="true">
         {playlist.emoji || <IconPlaylist size={15} />}
       </span>
@@ -500,7 +508,9 @@ function ClipRow({
   actions,
   action,
   empty,
+  tools,
 }: {
+  tools?: React.ReactNode;
   title: string;
   clips: import('../lib/types').Clip[];
   recentNew: string[];
@@ -511,19 +521,22 @@ function ClipRow({
   return (
     <section className="home-section">
       <div className="home-section-head">
-        <h2>{title}</h2>
+        {action ? <KineticTitle title={title} /> : <h2>{title}</h2>}
         {action ? (
           <button type="button" className="section-link" onClick={action.onClick}>
             {action.label}
-            <svg {...stroke} width={14} height={14} viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
+            <svg {...stroke} width={14} height={14} viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12h14m-6-6 6 6-6 6" />
+            </svg>
           </button>
         ) : null}
+        {tools}
       </div>
       {clips.length === 0 && empty ? (
         <p className="home-empty">{empty}</p>
       ) : (
         <div className="clip-row">
-          {clips.map(clip => (
+          {clips.map((clip) => (
             <ClipCard
               key={clip.slug}
               clip={clip}
