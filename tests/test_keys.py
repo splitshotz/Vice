@@ -513,3 +513,341 @@ class HiddenKeysTests(unittest.TestCase):
 
 
 
+
+
+class KeyPresetTests(_KeysDir):
+    """Key presets (#258): built-in ones and the user's own. The default is
+    the panel Vice always had."""
+
+    def test_defaults_are_the_panel_vice_always_had(self):
+        from vice.config import Config
+        ov = Config().overlay
+        self.assertEqual((ov.keys_preset, ov.key_presets, ov.keys_mouse, ov.keys_game_only),
+                         ("standard", [], False, False))
+        self.assertEqual(keys.preset_panel(ov.keys_preset, ov.key_presets, ov.keys_mouse), "compact")
+        self.assertEqual(keys.layout_rows("qwerty", "compact"), keys.LAYOUT)
+
+    def test_the_standard_ring_still_ignores_every_other_key(self):
+        ring = keys.KeyRing(60)
+        for name in ("KEY_G", "KEY_Z", "KEY_LEFTALT", "KEY_I", "KEY_F1", "BTN_LEFT"):
+            self.assertIsNone(ring.record(name, True, at=1.0))
+        self.assertEqual(ring.intervals(0, 10), [])
+
+    def test_built_in_presets(self):
+        self.assertEqual(keys.preset_panel("extended"), "full")
+        self.assertEqual(keys.preset_panel("keyboard", [], True), "keyboard+mouse")
+        self.assertEqual(keys.preset_panel("nonsense"), "compact")
+        self.assertIn("I", keys.key_set_keys("keyboard"))
+        self.assertIn("F12", keys.key_set_keys("keyboard"))
+
+    def test_an_own_preset_built_on_extended_reads_its_added_key(self):
+        own = [{"name": "Mine", "base": "full", "keys": sorted(keys.key_set_keys("full")) + ["KEY_I"]}]
+        panel = keys.preset_panel("Mine", keys.normalize_presets(own), True)
+        ring = keys.KeyRing(60, panel)
+        self.assertEqual(ring.record("KEY_I", True, at=1.0), ("I", True))
+        self.assertEqual(ring.record("KEY_G", True, at=1.0), ("G", True))
+        self.assertEqual(ring.record("BTN_LEFT", True, at=1.0), ("MOUSE_LEFT", True))
+        self.assertIsNone(ring.record("KEY_P", True, at=1.0))
+        # The extended keys keep their places; I gets a row of its own.
+        rows = keys.layout_rows("qwerty", panel)
+        self.assertEqual(rows[:5], keys.LAYOUT_FULL)
+        self.assertEqual(rows[5], [("I", "I", 1)])
+
+    def test_keys_left_out_of_a_layout_leave_gaps(self):
+        panel = keys.panel_name("compact", ["W", "A", "S", "D", "SPACE"])
+        rows = keys.layout_rows("qwerty", panel)
+        self.assertEqual([k for row in rows for k, _l, _s in row if k], ["W", "A", "S", "D", "SPACE"])
+        # The number row had nothing left and goes; the rest keep their widths.
+        self.assertEqual(len(rows), 3)
+        self.assertEqual([s for _k, _l, s in rows[0]], [s for _k, _l, s in keys.LAYOUT[1]])
+
+    def test_a_preset_from_scratch_puts_its_keys_in_rows(self):
+        panel = keys.panel_name("none", [f"KEY_F{n}" for n in range(1, 10)])
+        rows = keys.layout_rows("qwerty", panel)
+        self.assertEqual([len(r) for r in rows], [7, 2])
+        self.assertEqual(rows[0][0], ("F1", "F1", 1))
+
+    def test_presets_are_normalized(self):
+        raw = [
+            {"name": " Mine ", "base": "full", "keys": ["KEY_I", "i", "KEY_LEFTSHIFT", "bad key", "BTN_LEFT"]},
+            {"name": "mine", "keys": ["KEY_X"]},          # same name, dropped
+            {"name": "Standard", "keys": ["KEY_X"]},      # a built-in's name, dropped
+            {"name": "", "keys": []},
+            "nonsense",
+            {"name": "Odd", "base": "huge"},
+        ]
+        self.assertEqual(keys.normalize_presets(raw), [
+            {"name": "Mine", "base": "full", "keys": ["I", "SHIFT"]},
+            {"name": "Odd", "base": "none", "keys": []},
+        ])
+
+    def test_switching_presets_forgets_keys_no_longer_on_the_panel(self):
+        ring = keys.KeyRing(60, "full+mouse")
+        ring.record("KEY_W", True, at=1.0)
+        ring.record("KEY_W", False, at=2.0)
+        ring.record("KEY_G", True, at=1.0)
+        ring.record("KEY_G", False, at=2.0)
+        ring.use_key_set("compact")
+        self.assertEqual(ring.intervals(0, 10), [[1.0, 2.0, "W"]])
+
+    def test_release_all_ends_what_is_held(self):
+        ring = keys.KeyRing(60)
+        ring.record("KEY_W", True, at=1.0)
+        ring.record("KEY_LEFTSHIFT", True, at=1.5)
+        self.assertEqual(sorted(ring.release_all(at=3.0)), [("SHIFT", False), ("W", False)])
+        self.assertEqual(ring.intervals(0, 10), [[1.0, 3.0, "W"], [1.5, 3.0, "SHIFT"]])
+        self.assertEqual(ring.release_all(at=4.0), [])
+
+    def test_panel_strings_are_normalized(self):
+        for bad in (None, "", "huge", "huge+mouse", 7):
+            self.assertIn(keys.normalize_key_set(bad), ("compact", "compact+mouse"))
+        self.assertEqual(keys.normalize_key_set("FULL+mouse"), "full+mouse")
+        whole = keys.panel_name("full", [k for row in keys.LAYOUT_FULL for k, _l, _s in row if k])
+        self.assertEqual(whole, "full")
+
+    def test_the_sidecar_remembers_its_panel_and_old_ones_read_compact(self):
+        panel = keys.panel_name("full", ["W", "I"], True)
+        keys.save_sidecar("a", [[0.0, 1.0, "I"], [0.0, 1.0, "W"]], panel)
+        self.assertEqual(keys.load_sidecar_set("a"), panel)
+        self.assertEqual(keys.load_sidecar("a"), [[0.0, 1.0, "I"], [0.0, 1.0, "W"]])
+        keys.save_sidecar("b", [[0.0, 1.0, "W"]])
+        self.assertNotIn('"set"', keys.sidecar_path("b").read_text())
+        self.assertEqual(keys.load_sidecar_set("b"), "compact")
+        self.assertEqual(keys.load_sidecar_set("missing"), "compact")
+
+    def test_normalize_overlay_repairs_bad_values(self):
+        from vice.config import Config, normalize_overlay
+        cfg = Config()
+        cfg.overlay.keys_preset, cfg.overlay.keys_mouse, cfg.overlay.keys_game_only = "huge", 1, 0
+        cfg.overlay.key_presets = [{"name": "Mine", "base": "full", "keys": ["KEY_I"]}, 5]
+        normalize_overlay(cfg)
+        self.assertEqual((cfg.overlay.keys_preset, cfg.overlay.keys_mouse, cfg.overlay.keys_game_only),
+                         ("standard", True, False))
+        cfg.overlay.keys_preset = "Mine"
+        normalize_overlay(cfg)
+        self.assertEqual(cfg.overlay.keys_preset, "Mine")
+        self.assertEqual(cfg.overlay.key_presets, [{"name": "Mine", "base": "full", "keys": ["I"]}])
+
+    def test_presets_survive_a_restart_and_older_settings_migrate(self):
+        from vice import config as config_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            with mock.patch.object(config_mod, "CONFIG_PATH", path), \
+                    mock.patch.object(config_mod, "CONFIG_DIR", Path(tmp)):
+                cfg = config_mod.Config()
+                cfg.overlay.key_presets = [{"name": "Mine", "base": "full", "keys": ["W", "I"]}]
+                cfg.overlay.keys_preset = "Mine"
+                config_mod.save(cfg)
+                again = config_mod.load()
+                self.assertEqual(again.overlay.keys_preset, "Mine")
+                self.assertEqual(again.overlay.key_presets, cfg.overlay.key_presets)
+                path.write_text('[overlay]\nkeys_set = "full"\n')
+                self.assertEqual(config_mod.load().overlay.keys_preset, "extended")
+                path.write_text('[overlay]\nkeys = true\n')
+                self.assertEqual(config_mod.load().overlay.keys_preset, "standard")
+
+    def test_the_bigger_panels_draw_wider_and_the_standard_one_did_not_move(self):
+        try:
+            from vice import key_overlay
+        except ImportError:
+            self.skipTest("overlay module not importable")
+        compact = key_overlay.panel_size(1.0)
+        self.assertEqual(key_overlay.panel_size(1.0, "compact"), compact)
+        for panel in ("full+mouse", "keyboard", keys.panel_name("none", ["I", "F1"])):
+            size = key_overlay.panel_size(1.0, panel)
+            for _k, _l, x, y, w, h in key_overlay.key_rects(1.0, (), "qwerty", panel):
+                self.assertLessEqual(x + w, size[0], panel)
+                self.assertLessEqual(y + h, size[1], panel)
+        self.assertGreater(key_overlay.panel_size(1.0, "keyboard")[0], compact[0])
+
+    def test_the_panels_match_the_web_ui(self):
+        """ui-src/lib/keyLayout.ts draws the same panels in the viewer."""
+        import re
+        root = Path(__file__).resolve().parents[1]
+        ts = (root / "ui-src" / "lib" / "keyLayout.ts").read_text()
+
+        def ts_rows(name):
+            block = re.search(rf"export const {name}[^=]*= \[(.*?)\n\];", ts, re.S).group(1)
+            out = []
+            pattern = (r"\[(null|'\w+'), (?:'((?:\\\\|[^'])*)'|\"([^\"]*)\"), ([\d.]+)\]"
+                       r"|keys\('([^']*)'\)")
+            for m in re.finditer(pattern, block):
+                if m.group(5) is not None:
+                    out += [(k, k, 1.0) for k in m.group(5).split()]
+                    continue
+                k = m.group(1)
+                label = m.group(2) if m.group(2) is not None else m.group(3)
+                out.append((None if k == "null" else k.strip("'"), label.replace("\\\\", "\\"),
+                            float(m.group(4))))
+            return out
+
+        flat = lambda rows: [(k, l, float(w)) for row in rows for k, l, w in row]
+        self.assertEqual(ts_rows("KEY_LAYOUT_FULL"), flat(keys.LAYOUT_FULL))
+        self.assertEqual(ts_rows("KEY_LAYOUT_KEYBOARD"), flat(keys.LAYOUT_KEYBOARD))
+        self.assertEqual(ts_rows("MOUSE_ROW"), [(k, l, float(w)) for k, l, w in keys.MOUSE_ROW])
+        builtin = re.search(r"BUILTIN_PRESETS[^=]*= \{(.*?)\};", ts, re.S).group(1)
+        self.assertEqual(dict(re.findall(r"(\w+): '(\w+)'", builtin)), keys.BUILTIN_PRESETS)
+
+
+class PresetHiddenKeysTests(unittest.TestCase):
+    def test_only_mouse_buttons_can_be_hidden_from_an_own_preset(self):
+        from vice.config import Config
+        from vice.main import ViceDaemon
+        daemon = ViceDaemon.__new__(ViceDaemon)
+        daemon.cfg = Config()
+        daemon.cfg.overlay.keys_hidden = ["W", "MOUSE_BACK"]
+        self.assertEqual(daemon._key_hidden(), ["W", "MOUSE_BACK"])
+        daemon.cfg.overlay.key_presets = [{"name": "Mine", "base": "full", "keys": ["W", "I"]}]
+        daemon.cfg.overlay.keys_preset = "Mine"
+        self.assertEqual(daemon._key_hidden(), ["MOUSE_BACK"])
+
+
+class OverlayLookTests(unittest.TestCase):
+    """The overlay's look: every default is the look it always had."""
+
+    def test_an_empty_look_is_the_old_one(self):
+        from vice.config import Config
+        cfg = Config()
+        self.assertEqual((cfg.overlay.keys_look, cfg.overlay.keys_monitor), ({}, ""))
+        look = keys.effective_look(cfg.overlay.keys_look)
+        self.assertEqual(look, keys.LOOK_DEFAULTS)
+        self.assertEqual((look["panel_opacity"], look["key_opacity"], look["fade_ms"]), (0.88, 1.0, 160))
+
+    def test_bad_values_are_clamped_or_dropped_and_defaults_left_out(self):
+        self.assertEqual(keys.normalize_look({
+            "radius": 9, "gap": -1, "label_size": "2", "panel_opacity": 0.88,
+            "key_color": "red", "held_color": "#ABCDEF", "pressed_only": 1,
+            "fade_ms": 99999, "unknown": 1}),
+            {"radius": 2.0, "gap": 0.0, "label_size": 2.0, "held_color": "#abcdef",
+             "pressed_only": True, "fade_ms": 3000})
+        self.assertEqual(keys.normalize_look("nonsense"), {})
+
+    def test_a_preset_look_replaces_the_overlays(self):
+        presets = keys.normalize_presets([{"name": "Mine", "keys": ["W"], "look": {"gap": 0.5}}])
+        self.assertEqual(presets[0]["look"], {"gap": 0.5})
+        look = keys.effective_look({"gap": 2, "radius": 0.5, "pressed_only": True}, presets, "Mine")
+        # The preset's own look, whole: what it left at the default stays so,
+        # even where the overlay's look says otherwise.
+        self.assertEqual((look["gap"], look["radius"], look["pressed_only"]), (0.5, 1.0, False))
+        self.assertEqual(keys.effective_look({"gap": 2}, presets, "standard")["gap"], 2.0)
+
+    def test_the_monitor_setting_is_checked(self):
+        from vice.config import Config, normalize_overlay
+        cfg = Config()
+        for raw, expected in (("1920,0", "1920,0"), ("-1280,0", "-1280,0"), ("DP-1", ""), (None, "")):
+            cfg.overlay.keys_monitor = raw
+            normalize_overlay(cfg)
+            self.assertEqual(cfg.overlay.keys_monitor, expected, raw)
+
+    def test_the_look_reaches_the_drawing(self):
+        try:
+            from vice import key_overlay
+        except ImportError:
+            self.skipTest("overlay module not importable")
+        plain = key_overlay.with_look({"surfaceLow": "#111111"})
+        self.assertEqual(plain["look"], keys.LOOK_DEFAULTS)
+        self.assertEqual(plain["surfaceLow"], "#111111")
+        own = key_overlay.with_look({"surfaceLow": "#111111"}, {"panel_color": "#222222", "gap": 2})
+        self.assertEqual((own["surfaceLow"], own["look"]["gap"]), ("#222222", 2.0))
+        # More space between keys makes the panel bigger; the default does not move it.
+        self.assertEqual(key_overlay.panel_size(1.0, "compact", 1.0), key_overlay.panel_size(1.0))
+        self.assertGreater(key_overlay.panel_size(1.0, "compact", 2.0)[0], key_overlay.panel_size(1.0)[0])
+
+    def test_pressed_only_and_colours_draw(self):
+        try:
+            import cairo
+            from vice import key_overlay
+        except ImportError:
+            self.skipTest("cairo not importable")
+        scheme = key_overlay.with_look(key_overlay.ramp_for(""), {"pressed_only": True, "panel_opacity": 0})
+        w, h = key_overlay.panel_size(1.0)
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, w, h)
+        key_overlay.draw(cairo.Context(surface), scheme, 1.0, {})
+        # Nothing held and no panel: the whole surface is see-through.
+        self.assertFalse(any(surface.get_data()[3::4]))
+        key_overlay.draw(cairo.Context(surface), scheme, 1.0, {"W": 1.0})
+        self.assertTrue(any(surface.get_data()[3::4]))
+
+
+class OverlayPreviewTests(unittest.IsolatedAsyncioTestCase):
+    async def test_preview_shows_the_overlay_without_turning_it_on(self):
+        from vice.config import Config
+        from vice.main import ViceDaemon
+        daemon = ViceDaemon.__new__(ViceDaemon)
+        daemon.cfg = Config()
+        daemon.key_ring = None
+        daemon.share = None
+        daemon.hotkeys = mock.Mock()
+        daemon.key_overlay = mock.Mock(sync=mock.AsyncMock())
+        await daemon.set_key_preview(True, 0.05)
+        self.assertTrue(daemon.key_overlay.sync.await_args.args[0])
+        self.assertFalse(daemon.cfg.overlay.keys)
+        await asyncio.sleep(1.2)   # previews last at least a second
+        self.assertFalse(daemon.key_overlay.sync.await_args.args[0])
+        self.assertIsNone(daemon.key_ring)
+
+    async def test_a_preview_outside_a_game_lights_keys_but_keeps_none(self):
+        from vice.config import Config
+        from vice.main import ViceDaemon
+        daemon = ViceDaemon.__new__(ViceDaemon)
+        daemon.cfg = Config()
+        daemon.cfg.overlay.keys_game_only = True
+        daemon._key_game_focused = False
+        daemon._key_preview_until = 10 ** 12
+        daemon.key_ring = keys.KeyRing(60)
+        daemon.key_overlay = mock.Mock()
+        daemon._on_key_event("KEY_W", True)
+        daemon.key_overlay.key.assert_called_once_with("W", True)
+        self.assertEqual(daemon.key_ring.intervals(0, 10 ** 13), [])
+
+
+class OverlayHostLookTests(unittest.IsolatedAsyncioTestCase):
+    async def test_style_and_place_carry_the_look_and_monitor_only_when_set(self):
+        from vice.overlay_host import KeyOverlayHost
+        host = KeyOverlayHost(lambda x, y: None, lambda: None)
+        sent: list = []
+        host._send = sent.append
+        host._proc = mock.Mock(returncode=None)
+        await host.sync(True, {"position": "bottom-left"}, "#8ab9f3")
+        await host.sync(True, {"position": "bottom-left", "monitor": "1920,0"}, "#8ab9f3", (), "qwerty",
+                        "compact", {"gap": 2.0})
+        self.assertIn({"t": "place", "position": "bottom-left", "monitor": "1920,0"}, sent)
+        self.assertIn({"t": "style", "accent": "#8ab9f3", "look": {"gap": 2.0}}, sent)
+
+
+class LookParityTests(unittest.TestCase):
+    def test_the_web_ui_has_the_same_look_defaults(self):
+        import re
+        root = Path(__file__).resolve().parents[1]
+        ts = (root / "ui-src" / "lib" / "keyLayout.ts").read_text()
+        block = re.search(r"export const LOOK_DEFAULTS: KeyLook = \{(.*?)\};", ts, re.S).group(1)
+        parsed = {}
+        for name, value in re.findall(r"(\w+): ([^,\n]+),", block):
+            value = value.strip()
+            parsed[name] = (value == "true" if value in ("true", "false")
+                            else value.strip("'") if value.startswith("'") else float(value))
+        self.assertEqual(parsed, {k: (float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v)
+                                  for k, v in keys.LOOK_DEFAULTS.items()})
+
+
+class PreviewDraftTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_preview_draws_unsaved_settings_but_saves_and_reads_none(self):
+        from vice.config import Config
+        from vice.main import ViceDaemon
+        daemon = ViceDaemon.__new__(ViceDaemon)
+        daemon.cfg = Config()
+        daemon.key_ring = None
+        daemon.share = None
+        daemon.hotkeys = mock.Mock()
+        daemon.key_overlay = mock.Mock(sync=mock.AsyncMock())
+        await daemon.set_key_preview(True, 30, {"keys_preset": "extended", "keys_look": {"gap": 2},
+                                                "keys_position": "top-right"})
+        args = daemon.key_overlay.sync.await_args.args
+        self.assertEqual(args[1]["position"], "top-right")
+        self.assertEqual(args[5], "full")              # the draft's panel on screen
+        self.assertEqual(args[6], {"gap": 2.0})
+        # Nothing of it is saved, and what is read for clips stays as saved.
+        self.assertEqual((daemon.cfg.overlay.keys_preset, daemon.cfg.overlay.keys_look), ("standard", {}))
+        self.assertEqual(daemon.key_ring.allowed, keys.key_set_keys("compact"))
+        await daemon.set_key_preview(False)
+        self.assertIsNone(daemon._key_preview_draft)

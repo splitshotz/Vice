@@ -19,6 +19,8 @@ import {ContextMenu} from './ContextMenu';
 import {usePlaylistToggleItems} from '../state/playlistItems';
 import {GameTagModal} from './GameTagModal';
 import {KeyOverlay} from './KeyOverlay';
+import {QuickExport} from './QuickExport';
+import {KeyPanelImages} from './KeyPanelImages';
 import type {KeyInterval} from '../lib/keyLayout';
 import {InlineRename} from './InlineRename';
 import {t, tNode} from '../lib/i18n';
@@ -149,6 +151,12 @@ export function Viewer(props: ViewerProps) {
   const failed = useVideoFailure(videoRef, mounted);
   const [keysShown, setKeysShown] = useState(storedKeysShown);
   const [keyIntervals, setKeyIntervals] = useState<KeyInterval[] | null>(null);
+  const [keySet, setKeySet] = useState<string>('compact');
+  // The viewer shows the panel an export burns in; its own drawing is the
+  // fallback for when the daemon cannot draw that.
+  const [panelImagesFailed, setPanelImagesFailed] = useState(false);
+  const onPanelImagesFailed = useCallback(() => setPanelImagesFailed(true), []);
+  useEffect(() => setPanelImagesFailed(false), [clip?.slug]);
 
   const index = clip ? clips.findIndex(c => c.slug === clip.slug) : -1;
   const open = props.clip !== null;
@@ -192,7 +200,11 @@ export function Viewer(props: ViewerProps) {
     let live = true;
     void api
       .clipKeys(keysSlug)
-      .then(keys => live && setKeyIntervals(keys ?? null))
+      .then(({keys, set}) => {
+        if (!live) return;
+        setKeyIntervals(keys ?? null);
+        setKeySet(set);
+      })
       .catch(err => console.debug('Loading the clip keys failed', err));
     return () => {
       live = false;
@@ -676,7 +688,16 @@ export function Viewer(props: ViewerProps) {
             ) : null}
 
             {keyIntervals && keysShown && !failed ? (
-              <KeyOverlay video={videoRef} intervals={keyIntervals} />
+              panelImagesFailed ? (
+                <KeyOverlay video={videoRef} intervals={keyIntervals} keySet={keySet} />
+              ) : (
+                <KeyPanelImages
+                  video={videoRef}
+                  slug={clip.slug}
+                  intervals={keyIntervals}
+                  onUnavailable={onPanelImagesFailed}
+                />
+              )
             ) : null}
 
             {failed ? (
@@ -805,18 +826,20 @@ export function Viewer(props: ViewerProps) {
                 {t('viewer.shortcuts')}
               </span>
               <div className="viewer-foot-btns">
-                {keyIntervals ? (
-                  <button
-                    type="button"
-                    className={keysShown ? 'btn btn-sm' : 'btn btn-quiet btn-sm'}
-                    aria-pressed={keysShown}
-                    onClick={() => {
-                      setKeysShown(!keysShown);
-                      remember(KEYS_SHOWN_KEY, keysShown ? '0' : '1');
-                    }}>
-                    {t('viewer.keys')}
-                  </button>
-                ) : null}
+                {/* Shown on every clip, so it does not seem to come and go;
+                    off and explained on one without saved keys. */}
+                <button
+                  type="button"
+                  className={keyIntervals && keysShown ? 'btn btn-sm' : 'btn btn-quiet btn-sm'}
+                  aria-pressed={Boolean(keyIntervals) && keysShown}
+                  disabled={!keyIntervals}
+                  title={keyIntervals ? undefined : t('viewer.noKeyData')}
+                  onClick={() => {
+                    setKeysShown(!keysShown);
+                    remember(KEYS_SHOWN_KEY, keysShown ? '0' : '1');
+                  }}>
+                  {t('viewer.keys')}
+                </button>
                 <button
                   type="button"
                   className="btn btn-quiet btn-sm"
@@ -833,6 +856,7 @@ export function Viewer(props: ViewerProps) {
                 <button type="button" className="btn btn-quiet btn-sm" onClick={() => props.onTrim(clip)}>
                   {t('viewer.trim')}
                 </button>
+                <QuickExport clip={clip} duration={position.duration} notify={props.notify} />
                 <button
                   type="button"
                   className="btn btn-quiet btn-sm"

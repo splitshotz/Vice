@@ -43,12 +43,15 @@ from .config import (
     CONFIG_DIR,
     CONFIG_PATH,
     effective_clip_bindings,
+    normalize_overlay,
     normalize_combo,
     load as load_config,
     save as save_config,
 )
 from .hotkey import HotkeyListener, can_access_hotkeys, list_available_keys
-from .keys import KeyRing, save_sidecar as save_key_sidecar
+from .keys import (BUILTIN_PRESETS as BUILTIN_KEY_PRESETS, MOUSE_KEYS, KeyRing, key_set_keys,
+                   effective_look as effective_key_look, normalize_look as normalize_key_look,
+                   preset_panel as key_preset_panel, save_sidecar as save_key_sidecar)
 from .media import cleanup_temp_files, probe_media
 from .overlay_host import KeyOverlayHost
 from .platform_info import detect_platform
@@ -185,6 +188,10 @@ FOLLOW_MOUSE_INTERVAL = 2.0
 # just means the previous target keeps recording a bit longer, not a visible
 # glitch.
 WINDOW_CAPTURE_INTERVAL = 5.0
+# How often the overlay checks whether a game has focus, when it reads keys
+# only in games. A key pressed in the second after alt-tabbing out can still
+# be read; that is the trade against asking the compositor many times a second.
+KEY_FOCUS_INTERVAL = 1.0
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -200,6 +207,14 @@ class ViceDaemon:
         # Keyboard visualiser (#209): the ring holds the overlay's keys for
         # clips, the host runs the on-screen panel. Both idle until enabled.
         self.key_ring: Optional[KeyRing] = None
+        # With overlay.keys_game_only, whether a recognised game has focus,
+        # kept by _key_focus_loop. Keys are dropped while it is False.
+        self._key_game_focused = False
+        self._key_focus_task: Optional[asyncio.Task] = None
+        # Settings' "Preview" shows the overlay for a while without turning
+        # overlay.keys on; time.monotonic() when it ends, 0 when off.
+        self._key_preview_until = 0.0
+        self._key_preview_task: Optional[asyncio.Task] = None
         self.key_overlay = KeyOverlayHost(self._on_key_overlay_moved, self._on_key_overlay_state)
         self.voice = VoiceListener(on_trigger=self._handle_clip_hotkey)
         self.hotkeys_available = can_access_hotkeys()
@@ -292,6 +307,7 @@ class ViceDaemon:
             self.share.get_status_cb   = self._get_status
             self.share.apply_config_cb = self._apply_live_config
             self.share.key_overlay_move_cb = self.key_overlay.set_moving
+            self.share.key_overlay_preview_cb = self.set_key_preview
             self.share.install_gsr_cb = self._install_gsr
             try:
                 await self.share.start()
@@ -1424,25 +1440,143 @@ class ViceDaemon:
     def _on_key_event(self, evdev_name: str, down: bool) -> None:
         if self.key_ring is None:
             return
+        if self.cfg.overlay.keys_game_only and not self._key_game_focused:
+            if self._key_previewing():
+                # Light the preview, but keep nothing from outside a game.
+                key = self.key_ring.peek(evdev_name)
+                if key is not None:
+                    self.key_overlay.key(key, down)
+            return
         change = self.key_ring.record(evdev_name, down)
         if change is not None:
             self.key_overlay.key(*change)
 
     async def _sync_key_overlay(self) -> None:
         ov = self.cfg.overlay
-        if ov.keys or ov.keys_in_clips:
+        showing = ov.keys or self._key_previewing()
+        if showing or ov.keys_in_clips:
             # Long enough to cover a clip cut from the end of the buffer.
             horizon = float(self.cfg.recording.buffer_duration) + 10 if ov.keys_in_clips else 0.0
             if self.key_ring is None:
-                self.key_ring = KeyRing(horizon)
+                self.key_ring = KeyRing(horizon, self._key_panel())
+            else:
+                self.key_ring.use_key_set(self._key_panel())
             self.key_ring.horizon = horizon
-            self.key_ring.hide(ov.keys_hidden)
+            self.key_ring.hide(self._key_hidden())
         else:
             self.key_ring = None
-        place = {"position": ov.keys_position, "x": ov.keys_x, "y": ov.keys_y,
-                 "scale": ov.keys_scale}
-        await self.key_overlay.sync(ov.keys, place, self.cfg.sharing.embed_color, ov.keys_hidden,
-                                    ov.keys_layout)
+        reading = self.key_ring is not None
+        # Mice are only opened while the panel has a mouse button left on it.
+        self.hotkeys.set_watch_mice(
+            reading and bool((key_set_keys(self._key_panel()) & MOUSE_KEYS) - set(self._key_hidden())))
+        self._sync_key_focus_loop(reading and ov.keys_game_only)
+        # What is on screen follows Settings' unsaved changes while previewing;
+        # what is read and kept with clips follows the saved settings.
+        shown = self._shown_overlay()
+        place = {"position": shown.keys_position, "x": shown.keys_x, "y": shown.keys_y,
+                 "scale": shown.keys_scale}
+        if shown.keys_monitor:
+            place["monitor"] = shown.keys_monitor
+        await self.key_overlay.sync(showing, place, self.cfg.sharing.embed_color,
+                                    self._key_hidden(shown), shown.keys_layout,
+                                    self._key_panel(shown), self._key_look(shown))
+
+    def _shown_overlay(self):
+        """The overlay settings to draw with: the saved ones, with Settings'
+        unsaved changes over them while a preview is up."""
+        draft = getattr(self, "_key_preview_draft", None)
+        if not draft or not self._key_previewing():
+            return self.cfg.overlay
+        cfg = copy.deepcopy(self.cfg)
+        for name, value in draft.items():
+            if hasattr(cfg.overlay, name):
+                setattr(cfg.overlay, name, value)
+        normalize_overlay(cfg)
+        return cfg.overlay
+
+    def _key_look(self, ov=None) -> Optional[dict]:
+        """The look in force (the overlay's, or the chosen preset's own), only
+        what differs from the defaults; None when nothing does."""
+        ov = ov or self.cfg.overlay
+        look = normalize_key_look(effective_key_look(ov.keys_look, ov.key_presets, ov.keys_preset))
+        return look or None
+
+    def _key_previewing(self) -> bool:
+        return getattr(self, "_key_preview_until", 0.0) > time.monotonic()
+
+    async def set_key_preview(self, on: bool, seconds: float = 30.0,
+                              draft: Optional[dict] = None) -> None:
+        """Show the overlay for *seconds* (Settings' Preview), or stop.
+        *draft* is Settings' overlay section with its unsaved changes, drawn
+        instead of the saved one; it is never saved or read for clips."""
+        self._key_preview_draft = dict(draft) if isinstance(draft, dict) and on else None
+        task = getattr(self, "_key_preview_task", None)
+        if task is not None and not task.done():
+            task.cancel()
+        self._key_preview_until = time.monotonic() + max(1.0, min(seconds, 300.0)) if on else 0.0
+        await self._sync_key_overlay()
+        if on:
+            async def _end() -> None:
+                try:
+                    await asyncio.sleep(max(0.0, self._key_preview_until - time.monotonic()))
+                except asyncio.CancelledError:
+                    return
+                self._key_preview_until = 0.0
+                await self._sync_key_overlay()
+                if self.share:
+                    await self.share.broadcast({"type": "overlay_preview", "on": False})
+            self._key_preview_task = asyncio.create_task(_end())
+
+    def _key_panel(self, ov=None) -> str:
+        ov = ov or self.cfg.overlay
+        return key_preset_panel(ov.keys_preset, ov.key_presets, ov.keys_mouse)
+
+    def _key_hidden(self, ov=None) -> list[str]:
+        """Keys taken off the panel. A user preset is its own list of keys, so
+        only the mouse row, which is not part of it, can be hidden from it."""
+        ov = ov or self.cfg.overlay
+        if ov.keys_preset in BUILTIN_KEY_PRESETS:
+            return list(ov.keys_hidden)
+        return [k for k in ov.keys_hidden if k in MOUSE_KEYS]
+
+    def _sync_key_focus_loop(self, wanted: bool) -> None:
+        task = getattr(self, "_key_focus_task", None)
+        running = task is not None and not task.done()
+        if wanted and not running:
+            self._key_game_focused = False
+            self._key_focus_task = asyncio.create_task(self._key_focus_loop())
+        elif not wanted and running:
+            task.cancel()
+            self._key_focus_task = None
+
+    async def _key_focus_loop(self) -> None:
+        """Keep _key_game_focused current for overlay.keys_game_only.
+
+        Uses the focused window only, never the visible-window scan clip
+        tagging falls back to: a game merely open behind the browser must
+        not turn reading on."""
+        from .active_window import get_active_window
+
+        try:
+            while True:
+                try:
+                    # Matching reads Steam manifests, so it runs off the loop too.
+                    focused = await asyncio.to_thread(
+                        lambda: bool(win := get_active_window()) and self._match_game(win) is not None)
+                except Exception:
+                    log.debug("Focus check for the key overlay failed", exc_info=True)
+                    focused = False
+                if focused != self._key_game_focused:
+                    self._key_game_focused = focused
+                    log.info("Key overlay %s reading keys: game %s",
+                             "started" if focused else "stopped",
+                             "focused" if focused else "not focused")
+                    if not focused and self.key_ring is not None:
+                        for change in self.key_ring.release_all():
+                            self.key_overlay.key(*change)
+                await asyncio.sleep(KEY_FOCUS_INTERVAL)
+        except asyncio.CancelledError:
+            pass
 
     async def _toggle_key_overlay(self) -> None:
         self.cfg.overlay.keys = not self.cfg.overlay.keys
@@ -1482,7 +1616,8 @@ class ViceDaemon:
             if duration <= 0:
                 return
             intervals = ring.intervals(end - duration, end)
-            await asyncio.to_thread(save_key_sidecar, path.stem, intervals)
+            await asyncio.to_thread(save_key_sidecar, path.stem, intervals,
+                                    self._key_panel())
         except Exception:
             log.exception("Could not keep the keys for %s", path.name)
             return
@@ -1621,6 +1756,7 @@ class ViceDaemon:
             except (asyncio.CancelledError, Exception):
                 pass
         await self._clear_discord_presence()
+        self._sync_key_focus_loop(False)
 
         server.close()
 
