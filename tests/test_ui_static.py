@@ -311,8 +311,8 @@ class UICopyTests(unittest.TestCase):
         self.assertIn("Double-tap to start or stop a full recording", tutorial["sessionHelp"])
         self.assertIn("highlight", tutorial["sessionHelp"])
         self.assertIn("trim the best moment", tutorial["reviewHelp"])
-        self.assertIn("Vice keeps recording", tutorial["backgroundHelp"])
-        self.assertIn("Discord Rich Presence is on", tutorial["backgroundHelp"])
+        self.assertIn("Vice keeps recording", tutorial["keepRecording"])
+        self.assertIn("Discord Rich Presence is on", tutorial["presence"])
 
     def test_discord_copy_does_not_say_off_by_default(self) -> None:
         # DiscordConfig.enabled defaults to True.

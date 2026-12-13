@@ -1041,8 +1041,15 @@ kbd {
   margin-top: var(--spacing-4);
 }
 
-.tut-key {
+.tut-keys .tut-key {
   flex: 1 1 200px;
+}
+
+.tut-key .tut-note {
+  margin: 0;
+}
+
+.tut-key {
   display: flex;
   flex-direction: column;
   gap: 6px;

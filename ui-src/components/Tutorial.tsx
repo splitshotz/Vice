@@ -20,7 +20,7 @@ import {ACCENTS, ACCENT_NAMES} from '../theme/accents';
 const PAGES = [
   'tutorial.pickColour',
   'tutorial.startClipping',
-  'tutorial.bufferTitle',
+  'settings.clipDuration',
   'tutorial.playlistsTitle',
   'tutorial.shareTitle',
   'tutorial.moreTitle',
@@ -210,7 +210,6 @@ export function Tutorial({open, onClose}: {open: boolean; onClose: () => void}) 
         <div className="tut-page" ref={innerRef}>
         {page === 1 ? (
           <>
-            <p>{t('tutorial.colourBody')}</p>
             <div className="tut-accents">
               {ACCENT_NAMES.map(name => (
                 <button
@@ -280,9 +279,9 @@ export function Tutorial({open, onClose}: {open: boolean; onClose: () => void}) 
                   onUnsupported={unsupported}
                   onCapture={key => persist({hotkeys: {screenshot: key}})}
                 />
+                <small className="tut-note">{t('tutorial.screenshotKeyNote')}</small>
               </label>
             </div>
-            <p className="tut-note">{t('tutorial.screenshotKeyNote')}</p>
             <div className="tut-key">
               <span>{t('sounds.label')}</span>
               <SoundPackPicker
@@ -296,7 +295,7 @@ export function Tutorial({open, onClose}: {open: boolean; onClose: () => void}) 
             <p>{t('tutorial.bufferBody')}</p>
             <div className="tut-buffer">
               <Slider
-                label={t('tutorial.bufferLabel')}
+                label={t('settings.clipDuration')}
                 exact
                 value={clipDuration}
                 min={5}
@@ -314,7 +313,7 @@ export function Tutorial({open, onClose}: {open: boolean; onClose: () => void}) 
               />
             </div>
             <p className="tut-note">
-              {t('tutorial.bufferNote', {buffer: formatDuration(Math.max(buffer, clipDuration), true)})}
+              {t('tutorial.held', {buffer: formatDuration(Math.max(buffer, clipDuration), true)})}
             </p>
             <Option
               title={t('tutorial.gameCaptureTitle')}
@@ -330,50 +329,49 @@ export function Tutorial({open, onClose}: {open: boolean; onClose: () => void}) 
           <>
             <p>{t('tutorial.playlistsBody')}</p>
             <div className="tut-steps">
-              <Step badge={t('tutorial.badgeClip')} title={t('tutorial.reviewTitle')}>
-                {t('tutorial.reviewHelp')}
-              </Step>
-              <Step badge={t('tutorial.badgeEdit')} title={t('tutorial.editorTitle')}>
-                {t('tutorial.editorHelp')}
-              </Step>
               <Step badge={t('tutorial.badgeAuto')} title={t('tutorial.autoTitle')}>
                 {t('tutorial.autoHelp')}
               </Step>
               <Step badge={t('tutorial.badgeNew')} title={t('tutorial.customTitle')}>
                 {t('tutorial.customHelp')}
               </Step>
+              <Step badge={t('tutorial.badgeClip')} title={t('tutorial.reviewTitle')}>
+                {t('tutorial.reviewHelp')}
+              </Step>
+              <Step badge={t('tutorial.badgeEdit')} title={t('tutorial.editorTitle')}>
+                {t('tutorial.editorHelp')}
+              </Step>
             </div>
           </>
         ) : page === 5 ? (
           <>
-            <p>{t('tutorial.shareBody')}</p>
+            <p>{shareDiscordFile ? t('tutorial.copiesFile') : t('tutorial.copiesLink')}</p>
             <div className="tut-steps">
               <Step badge={t('tutorial.badgeLink')} title={t('tutorial.linkTitle')}>
-                {t('tutorial.linkHelp')}
+                {t('tutorial.browserLink')}
               </Step>
               <Step badge={t('tutorial.badgeTunnel')} title={t('tutorial.tunnelTitle')}>
-                {t('tutorial.tunnelHelp')}
+                {t('tutorial.reach')}
               </Step>
             </div>
             <Option
               title={t('tutorial.shareDiscordTitle')}
-              help={t('tutorial.shareDiscordHelp')}
+              help={t('tutorial.shareOptions')}
               checked={shareDiscordFile}
               onChange={enabled => persist({sharing: {share_discord_file: enabled}})}
             />
           </>
         ) : (
           <>
-            <p>{t('tutorial.moreBody')}</p>
             <div className="tut-steps">
               <Step badge={t('tutorial.badgeRec')} title={t('tutorial.recTitle')}>
                 {t('tutorial.recHelp')}
               </Step>
               <Step badge={t('tutorial.badgeBg')} title={t('tutorial.backgroundTitle')}>
-                {t('tutorial.backgroundHelp')}
+                {t('tutorial.keepRecording')}
               </Step>
-              <Step badge={t('tutorial.badgeSafe')} title={t('tutorial.safeTitle')}>
-                {t('tutorial.safeHelp')}
+              <Step badge={t('tutorial.badgeDiscord')} title={t('settings.secDiscord')}>
+                {t('tutorial.presence')}
               </Step>
             </div>
           </>

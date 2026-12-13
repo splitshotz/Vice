@@ -32,7 +32,6 @@ export function About() {
   const version = status.version || '';
 
   const rows: Array<[string, string]> = [
-    [t('about.version'), version || 'unknown'],
     [t('about.backend'), status.backend || (recording.backend as string) || 'auto'],
     [t('about.buffer'), formatLengthLong((recording.buffer_duration as number) ?? 120)],
     [t('about.frameRate'), `${(recording.fps as number) ?? 60} fps`],
@@ -57,7 +56,6 @@ export function About() {
     <div className="about">
       <header className="about-head">
         <h1>{t('about.title')}</h1>
-        <p>{t('about.subtitle')}</p>
       </header>
 
       <section className="about-hero">
