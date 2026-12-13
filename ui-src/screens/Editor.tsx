@@ -1,5 +1,6 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 
+import {useEscape} from '../lib/escape';
 import {api} from '../lib/api';
 import {onWsMessage} from '../lib/ws';
 import {resolveAccent} from '../theme/viceTheme';
@@ -63,6 +64,24 @@ export function Editor() {
   const engine = engineRef.current;
 
   const [snap, setSnap] = useState<EdSnapshot>(() => engine.snapshot());
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const libraryButton = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const closeLibrary = () => {
+    setLibraryOpen(false);
+    libraryButton.current?.focus();
+  };
+  useEscape(libraryOpen, closeLibrary);
+
+  useEffect(() => {
+    if (!libraryOpen) return;
+    panel.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus();
+    const narrow = window.matchMedia('(max-width: 900px)');
+    const reset = () => setLibraryOpen(false);
+    narrow.addEventListener('change', reset);
+    return () => narrow.removeEventListener('change', reset);
+  }, [libraryOpen]);
+
   const [resetOpen, setResetOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
 
@@ -143,7 +162,11 @@ export function Editor() {
       }}>
       <div className="ed-top">
         {/* ── library panel ─────────────────────────────────────── */}
-        <aside className="ed-panel ed-library">
+        <aside
+          className="ed-panel ed-library"
+          ref={panel}
+          id="editor-library"
+          data-open={libraryOpen || undefined}>
           <div className="ed-tabs" role="tablist">
             <div className="ed-tab-glider" style={{left: `${TABS.findIndex(t => t[0] === snap.tab) * 33.333}%`}} />
             {TABS.map(([id, tabLabel]) => (
@@ -188,7 +211,7 @@ export function Editor() {
               {snap.empty ? (
                 <div className="ed-stage-empty">
                   <b>{t('editor.nothingAtPlayhead')}</b>
-                  <span>{t('editor.dragFromLibrary')}</span>
+                  <span>{t('editor.addFromLibrary')}</span>
                 </div>
               ) : null}
               {snap.preparing ? (
@@ -304,6 +327,15 @@ export function Editor() {
           </div>
 
           <div className="ed-transport">
+            <button
+              type="button"
+              ref={libraryButton}
+              className="btn btn-quiet btn-sm ed-library-toggle"
+              aria-expanded={libraryOpen}
+              aria-controls="editor-library"
+              onClick={() => (libraryOpen ? closeLibrary() : setLibraryOpen(true))}>
+              {libraryOpen ? t('common.close') : t('editor.tabLibrary')}
+            </button>
             <button
               type="button"
               className="btn btn-quiet btn-danger btn-sm"

@@ -554,7 +554,6 @@
   },
   "editor": {
     "nothingAtPlayhead": "Rien sous la tête de lecture",
-    "dragFromLibrary": "Glisse un clip de la bibliothèque sur la timeline ci-dessous.",
     "preparingPreview": "Préparation de l'aperçu H.265",
     "removeTitle": "Supprimer le titre",
     "play": "Lecture",

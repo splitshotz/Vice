@@ -570,7 +570,6 @@
   },
   "editor": {
     "nothingAtPlayhead": "No hay nada en el cabezal",
-    "dragFromLibrary": "Arrastra un clip de la biblioteca a la línea de tiempo de abajo.",
     "preparingPreview": "Preparando la vista previa H.265",
     "removeTitle": "Quitar título",
     "play": "Reproducir",

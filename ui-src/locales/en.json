@@ -573,7 +573,6 @@
   },
   "editor": {
     "nothingAtPlayhead": "Nothing at the playhead",
-    "dragFromLibrary": "Drag a clip from the library onto the timeline below.",
     "preparingPreview": "Preparing the H.265 preview",
     "removeTitle": "Remove title",
     "play": "Play",
@@ -708,7 +707,8 @@
     "exportSummary": "{seconds}s · {format} into {path}",
     "exportFormatDiscord": "Discord-optimized (under {mb} MB)",
     "exportFormatDefault": "H.264 and AAC",
-    "exportFolderUnpicked": "a folder you pick"
+    "exportFolderUnpicked": "a folder you pick",
+    "addFromLibrary": "Double-click a clip in Library to add it to the timeline."
   },
   "settings": {
     "title": "Settings",

@@ -510,7 +510,6 @@
   },
   "editor": {
     "nothingAtPlayhead": "Nichts an der Abspielposition",
-    "dragFromLibrary": "Zieh einen Clip aus der Bibliothek auf die Zeitleiste unten.",
     "preparingPreview": "H.265-Vorschau wird vorbereitet",
     "removeTitle": "Titel entfernen",
     "play": "Abspielen",

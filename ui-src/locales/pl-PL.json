@@ -576,7 +576,6 @@
   },
   "editor": {
     "nothingAtPlayhead": "Nothing at the playhead",
-    "dragFromLibrary": "Drag a clip from the library onto the timeline below.",
     "preparingPreview": "Preparing the H.265 preview",
     "removeTitle": "Remove title",
     "play": "Play",
