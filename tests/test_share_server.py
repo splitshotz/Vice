@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import re
 import shutil
 import socket
@@ -1752,6 +1753,41 @@ class TrimEncoderTests(unittest.IsolatedAsyncioTestCase):
                 sorted(p.name for p in root.iterdir()),
                 ["Session-trim-2.mp4", "Session-trim.mp4", "Session.mp4", "clip_games.json"],
             )
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg not installed")
+    async def test_a_trim_keeps_the_clips_date(self) -> None:
+        """#339: a trim wrote a new file, so the clip jumped to the date of
+        the trim in the library."""
+        import vice.share as share_mod
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "Vice_Clip_1.mp4"
+            subprocess.run(
+                ["ffmpeg", "-hide_banner", "-loglevel", "error",
+                 "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=30:duration=6",
+                 "-c:v", "libx264", "-preset", "ultrafast", "-g", "30",
+                 "-pix_fmt", "yuv420p", "-y", str(src)], check=True,
+            )
+            recorded = 1_700_000_000
+            os.utime(src, (recorded, recorded))
+            cfg = Config()
+            cfg.output.directory = str(root)
+            cfg.output.auto_playlist_by_game = False
+            server = ShareServer(cfg)
+            server.add_clip(src)
+
+            for copy in (True, False):
+                req = mock.MagicMock()
+                req.match_info = {"slug": "Vice_Clip_1"}
+                req.json = mock.AsyncMock(return_value={"start": 1.0, "end": 3.0, "copy": copy})
+                with mock.patch.object(share_mod, "_available_encoders", return_value={"libx264"}), \
+                     mock.patch.object(share_mod, "_is_nvidia", return_value=False):
+                    resp = await server._api_trim(req)
+                body = json.loads(resp.text)
+                self.assertTrue(body["ok"], resp.text)
+                trimmed = root / f"{body['slug']}.mp4"
+                with self.subTest(copy=copy):
+                    self.assertEqual(int(trimmed.stat().st_mtime), recorded)
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg not installed")
     async def test_a_trim_keeps_the_clips_codec(self) -> None:

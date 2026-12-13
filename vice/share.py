@@ -2190,6 +2190,10 @@ class ShareServer:
             return web.json_response(
                 {"ok": False, "error": err or problem or "trim failed"})
 
+        # The library dates a clip by its file, and a trim writes a new one.
+        # Keep the recording's own date (#339).
+        recorded = path.stat()
+        os.utime(tmp, ns=(recorded.st_atime_ns, recorded.st_mtime_ns))
         kept_keys = keystore.load_sidecar(slug)
         if as_copy:
             target = _trimmed_copy_path(path)
