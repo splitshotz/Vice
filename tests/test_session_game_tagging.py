@@ -758,6 +758,23 @@ class SessionNameTemplateTests(unittest.TestCase):
         self.assertEqual(_next_session_path(self.root, template=template).name, "recording_7.mp4")
         self.assertEqual((self.root / "recording_5.mp4").read_bytes(), b"legacy clip")
 
+    def test_legacy_clip_with_session_default_name_is_ambiguous(self) -> None:
+        from vice import recording_names
+
+        # An old clip may look exactly like a default session. Without stored
+        # identity it must use the documented default-prefix heuristic.
+        legacy = self.root / "Vice_Session_10.mp4"
+        legacy.write_bytes(b"legacy recording")
+        self.assertEqual(recording_names.identify(legacy.name, {}),
+                         ("session", legacy.name))
+        clip = _next_clip_path(self.root, template="Vice_Session_$n")
+        self.assertEqual(clip.name, "Vice_Session_1.mp4")
+        clip.write_bytes(b"new clip")
+        self.assertEqual(_next_clip_path(self.root, template="Vice_Session_$n").name,
+                         "Vice_Session_2.mp4")
+        self.assertEqual(_next_session_path(self.root).name, "Vice_Session_11.mp4")
+        self.assertEqual(legacy.read_bytes(), b"legacy recording")
+
     def test_distinct_patterns_do_not_share_numbers(self) -> None:
         (self.root / "clip_8.mp4").touch()
         session = _next_session_path(self.root, template="session_$n")

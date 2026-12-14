@@ -474,6 +474,33 @@ class AppStartupTests(unittest.TestCase):
 
 
 class ConfigPathResolutionTests(unittest.TestCase):
+    def test_load_invalid_filename_templates_uses_defaults(self) -> None:
+        from vice import config as config_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.object(config_mod, "CONFIG_DIR", root), mock.patch.object(
+                config_mod, "CONFIG_PATH", root / "config.toml"
+            ):
+                for field, other in (
+                    ("clip_name_template", "session_name_template"),
+                    ("session_name_template", "clip_name_template"),
+                ):
+                    for value in ("42", "false", "[]", "{bad = 1}"):
+                        with self.subTest(field=field, value=value):
+                            config_mod.CONFIG_PATH.write_text(
+                                f'[output]\n{field} = {value}\n{other} = "valid_$n"\n'
+                            )
+                            loaded = config_mod.load()
+                            self.assertEqual(getattr(loaded.output, field), "")
+                            self.assertEqual(getattr(loaded.output, other), "valid_$n")
+                config_mod.CONFIG_PATH.write_text(
+                    '[output]\nclip_name_template = "clip_$n"\nsession_name_template = ""\n'
+                )
+                loaded = config_mod.load()
+                self.assertEqual(loaded.output.clip_name_template, "clip_$n")
+                self.assertEqual(loaded.output.session_name_template, "")
+
     def test_default_config_enables_discord_rich_presence(self) -> None:
         self.assertTrue(Config().discord.enabled)
 

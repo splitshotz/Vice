@@ -2209,6 +2209,43 @@ class ShareServerConfigApiTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(win.destroy.call_count, 0 if opt_in else 1)
                         shutdown.assert_not_called()
 
+    async def test_filename_templates_reject_non_strings_without_saving(self) -> None:
+        from vice import config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.object(config, "CONFIG_DIR", root), mock.patch.object(
+                config, "CONFIG_PATH", root / "config.toml"
+            ):
+                cfg = Config(output=OutputConfig(
+                    directory=str(root / "clips"), image_directory=str(root / "images"),
+                    clip_name_template="clip_$n", session_name_template="session_$n",
+                ))
+                config.save(cfg)
+                before = config.CONFIG_PATH.read_bytes()
+                server = ShareServer(cfg)
+                server.apply_config_cb = mock.AsyncMock()
+                for field in ("clip_name_template", "session_name_template"):
+                    for value in (17, 0, True, False, None, [], {"bad": "value"}):
+                        with self.subTest(field=field, value=value):
+                            response = await server._api_set_config(_JsonRequest({
+                                "output": {field: value},
+                            }))
+                            self.assertEqual(response.status, 400)
+                            self.assertFalse(json.loads(response.text)["ok"])
+                            self.assertIn(field, json.loads(response.text)["error"])
+                            self.assertEqual(config.CONFIG_PATH.read_bytes(), before)
+                            self.assertEqual(server.cfg.output.clip_name_template, "clip_$n")
+                            self.assertEqual(server.cfg.output.session_name_template, "session_$n")
+                server.apply_config_cb.assert_not_awaited()
+                response = await server._api_set_config(_JsonRequest({
+                    "output": {"clip_name_template": "", "session_name_template": "new_$n"},
+                }))
+                self.assertEqual(response.status, 200)
+                self.assertEqual(config.load().output.clip_name_template, "")
+                self.assertEqual(config.load().output.session_name_template, "new_$n")
+                server.apply_config_cb.assert_awaited_once()
+
     async def test_filename_templates_roundtrip_and_partial_save(self) -> None:
         from vice import config
 

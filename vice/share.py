@@ -3015,7 +3015,7 @@ class ShareServer:
             normalize_overlay,
             normalize_voice,
             normalize_clip_presets, normalize_combo, normalize_focus_blocklist,
-            validate_hotkeys,
+            normalize_filename_templates, validate_hotkeys,
             load as load_cfg, save as save_cfg,
         )
 
@@ -3111,6 +3111,7 @@ class ShareServer:
             }),
         )
         try:
+            normalize_filename_templates(new_cfg.output, strict=True)
             validate_hotkeys(new_cfg.hotkeys)
         except ValueError as exc:
             return web.json_response({"ok": False, "error": str(exc)}, status=400)

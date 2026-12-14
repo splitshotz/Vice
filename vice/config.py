@@ -217,6 +217,17 @@ class OutputConfig:
     session_name_template: str = ""
 
 
+def normalize_filename_templates(output: OutputConfig, *, strict: bool = False) -> None:
+    """Reject malformed API values; recover old on-disk settings to defaults."""
+    for field_name in ("clip_name_template", "session_name_template"):
+        if not isinstance(getattr(output, field_name), str):
+            message = f"output.{field_name} must be a string"
+            if strict:
+                raise ValueError(message)
+            log.warning("%s; using default naming", message)
+            setattr(output, field_name, "")
+
+
 @dataclass
 class SharingConfig:
     enabled: bool = True
@@ -685,6 +696,7 @@ def load() -> Config:
         overlay=OverlayConfig(**_known_keys(OverlayConfig, merged.get("overlay", {}))),
         voice=VoiceConfig(**_known_keys(VoiceConfig, merged.get("voice", {}))),
     )
+    normalize_filename_templates(cfg.output)
     ensure_buffer_covers_clip_presets(cfg)
     clamp_recording_limits(cfg)
     normalize_overlay(cfg)
