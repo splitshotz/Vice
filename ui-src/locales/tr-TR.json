@@ -201,11 +201,7 @@
   },
   "island": {
     "cannotReach": "Vice isn't responding",
-    "notRecording": "Not recording",
-    "keepsRetrying": "Vice keeps retrying",
-    "sessionRecording": "Session recording",
-    "bufferRunning": "Buffer running",
-    "starting": "Starting"
+    "sessionRecording": "Session recording"
   },
   "update": {
     "releaseNotes": "Release notes",

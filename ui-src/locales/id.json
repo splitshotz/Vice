@@ -187,11 +187,7 @@
   },
   "island": {
     "cannotReach": "Tidak dapat menghubungi daemon",
-    "notRecording": "Tidak merekam",
-    "keepsRetrying": "Vice terus mencoba lagi",
-    "sessionRecording": "Merekam sesi",
-    "bufferRunning": "Buffer berjalan",
-    "starting": "Memulai"
+    "sessionRecording": "Merekam sesi"
   },
   "update": {
     "releaseNotes": "Catatan rilis",

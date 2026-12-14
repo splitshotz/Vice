@@ -192,11 +192,7 @@
   },
   "island": {
     "cannotReach": "Impossible de joindre le daemon",
-    "notRecording": "N'enregistre pas",
-    "keepsRetrying": "Vice réessaie",
-    "sessionRecording": "Session en cours",
-    "bufferRunning": "Tampon actif",
-    "starting": "Démarrage"
+    "sessionRecording": "Session en cours"
   },
   "update": {
     "releaseNotes": "Notes de version",

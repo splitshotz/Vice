@@ -1,7 +1,7 @@
 import {useEffect, useState, type ReactNode} from 'react';
 
 import {api} from '../lib/api';
-import {IS_NATIVE, keepRunning, quitVice} from '../lib/env';
+import {IS_NATIVE, keepRunning, pauseAllMedia, quitVice} from '../lib/env';
 import {Tutorial} from './Tutorial';
 import {WhatsNew} from './WhatsNew';
 import {latestNotedVersion, notesFor} from '../lib/whatsNew';
@@ -31,6 +31,15 @@ export function AppFrame({children}: {children: ReactNode}) {
   const [updateOpen, setUpdateOpen] = useState(false);
   const [whatsNew, setWhatsNew] = useState<string | null>(null);
   const version = state.status.version;
+
+  // X with close-to-tray hides the window without going through Minimize.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') pauseAllMedia();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
   // First run only. The flag is kept on the daemon as well as locally,
   // because the native window's localStorage does not survive a restart on
   // every QtWebEngine build, which made the tutorial reappear every launch.
@@ -100,10 +109,8 @@ export function AppFrame({children}: {children: ReactNode}) {
           <Banners />
           {children}
         </div>
-        <footer className="frame-footer">
-          <StatusBar />
-          {IS_NATIVE && !quitHidden ? <QuitRow /> : null}
-        </footer>
+        <StatusBar />
+        {IS_NATIVE ? <QuitRow hidden={quitHidden} /> : null}
       </div>
       <Tutorial open={tutorial} onClose={() => setTutorial(false)} />
       <UpdateNotice forceOpen={updateOpen} onClose={() => setUpdateOpen(false)} />
@@ -166,9 +173,9 @@ function MeltArc() {
  * Native only. Closing the window leaves the daemon recording, which is the
  * point, so the two outcomes are named rather than left to a close button.
  */
-function QuitRow() {
+function QuitRow({hidden}: {hidden: boolean}) {
   return (
-    <div className="quit-row">
+    <div className="quit-row" data-hidden={hidden || undefined} inert={hidden || undefined}>
       <button type="button" className="quit-btn" onClick={keepRunning}>
         <IconMinimize size={14} />
         <span>{t('frame.minimize')}</span>

@@ -260,8 +260,9 @@
 /* ── content region ─────────────────────────────────────────────── */
 
 .frame-main {
+  position: relative;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
 }
@@ -276,61 +277,46 @@
   gap: var(--spacing-5);
 }
 
-.frame-footer {
+/* Recorder notices float over the bottom of the content and only exist while
+   there is something to say. */
+.recorder-status {
+  position: absolute;
+  left: 50%;
+  bottom: var(--spacing-4);
+  z-index: 30;
+  transform: translateX(-50%);
+  max-width: min(640px, calc(100% - 2 * var(--spacing-6)));
+  pointer-events: none;
+}
+
+.recorder-notice {
   display: flex;
-  align-items: center;
-  gap: var(--spacing-4);
-  min-height: 48px;
-  max-height: 24vh;
-  overflow-y: auto;
-  padding: var(--spacing-1) var(--spacing-6);
-  border-top: 1px solid var(--color-border);
-  background: var(--vice-surface-low);
+  flex-direction: column;
+  gap: var(--spacing-1);
+  padding: 10px 18px;
+  border-radius: var(--radius-full);
+  background: var(--vice-surface-high);
   color: var(--color-text-secondary);
   font-size: 13px;
   line-height: 1.4;
+  pointer-events: auto;
 }
 
-.recorder-status,
-.recorder-state,
-.recorder-notice {
+.recorder-line {
   display: flex;
   align-items: center;
   gap: var(--spacing-2);
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-.recorder-status {
-  flex: 1;
-  gap: var(--spacing-5);
-}
-
-.recorder-state {
   font-variant-numeric: tabular-nums;
 }
 
-.recorder-state:not([data-tone='error']) {
-  flex-shrink: 0;
-  max-width: 48%;
-}
-
-.recorder-state [role='status'],
-.recorder-notice strong {
+.recorder-line strong {
   color: var(--color-text-primary);
   font-weight: 650;
 }
 
-.recorder-notices {
-  min-width: 0;
-}
-
-.recorder-notice {
-  border-left: 1px solid var(--vice-outline);
-  padding-left: var(--spacing-5);
-}
-
-.recorder-notice strong + span {
+.recorder-line strong + span {
   margin-left: var(--spacing-2);
 }
 
@@ -343,25 +329,34 @@
 .recorder-mark {
   width: 10px;
   height: 10px;
-  border-radius: var(--radius-full);
-  background: var(--vice-outline);
-}
-
-.recorder-state[data-tone='accent'] .recorder-mark {
-  background: var(--color-accent);
-}
-
-.recorder-state[data-tone='live'] .recorder-mark {
-  background: var(--color-error);
   border-radius: 2px;
+  background: var(--color-error);
 }
 
-.recorder-status [data-tone='accent'] svg {
+.recorder-line[data-tone='accent'] svg {
   color: var(--color-accent);
 }
 
-.recorder-status [data-tone='error'] :is(svg, strong, [role='status']) {
+.recorder-line[data-tone='error'] :is(svg, strong) {
   color: var(--color-error);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.perf-low) .recorder-notice {
+    animation: notice-in var(--duration-medium) var(--vice-ease-spring) both;
+  }
+
+  :root:not(.perf-low) .recorder-notice[data-closing] {
+    animation: notice-out 240ms var(--ease-standard) both;
+  }
+}
+
+@keyframes notice-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.96); }
+}
+
+@keyframes notice-out {
+  to { opacity: 0; transform: translateY(16px) scale(0.96); }
 }
 
 .saving-spinner {
@@ -460,9 +455,23 @@
 /* ── quit row ───────────────────────────────────────────────────── */
 
 .quit-row {
+  position: fixed;
+  right: var(--spacing-4);
+  bottom: var(--spacing-4);
+  z-index: 30;
   display: flex;
   gap: var(--spacing-2);
-  flex-shrink: 0;
+  transition:
+    transform var(--duration-medium) var(--vice-ease-spring),
+    opacity var(--duration-medium) var(--ease-standard);
+}
+
+/* Out of the way on the screens whose own controls live down here. Kept
+   mounted so it slides both ways rather than blinking out. */
+.quit-row[data-hidden] {
+  transform: translateY(80px);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .quit-btn {

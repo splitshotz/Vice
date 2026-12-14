@@ -1994,10 +1994,16 @@ export function createEditorEngine(deps: EditorDeps): EditorEngine {
   }
 
   // ── lifecycle ───────────────────────────────────────────────────
+  // Its preview audio is not in the document, so pauseAllMedia cannot reach it.
+  const onVisibility = () => {
+    if (document.visibilityState === 'hidden' && playing) setPlaying(false);
+  };
+
   function mount(containers: EditorContainers) {
     box = containers;
     mounted = true;
     document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('visibilitychange', onVisibility);
     wireStage();
     refreshMissing();
     renderLibrary();
@@ -2008,6 +2014,7 @@ export function createEditorEngine(deps: EditorDeps): EditorEngine {
   function destroy() {
     mounted = false;
     document.removeEventListener('keydown', onKeyDown);
+    document.removeEventListener('visibilitychange', onVisibility);
     setPlaying(false);
     if (raf) cancelAnimationFrame(raf);
     raf = null;

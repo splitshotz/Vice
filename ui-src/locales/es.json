@@ -201,11 +201,7 @@
   },
   "island": {
     "cannotReach": "Vice no responde",
-    "notRecording": "Sin grabar",
-    "keepsRetrying": "Vice sigue reintentándolo",
-    "sessionRecording": "Grabando sesión",
-    "bufferRunning": "Búfer activo",
-    "starting": "Iniciando"
+    "sessionRecording": "Grabando sesión"
   },
   "update": {
     "releaseNotes": "Notas de la versión",

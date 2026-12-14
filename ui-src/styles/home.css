@@ -688,6 +688,7 @@ kbd {
   cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard),
     transform var(--duration-fast) var(--ease-standard);
 }
 
@@ -1427,9 +1428,10 @@ kbd {
   gap: 24px 32px;
   align-self: stretch;
 }
+/* Cards on Home do not lift, but their fill still eases like everything else. */
 .home .clip-card,
 .home .playlist-chip {
-  transition: none;
+  transition: background-color var(--duration-fast) var(--ease-standard);
 }
 .home .clip-card:hover,
 .home .playlist-chip:hover,
@@ -2263,13 +2265,16 @@ kbd {
     .home .lead .clip-card:first-child {
       animation: expand-print 0.62s cubic-bezier(0.24, 0.12, 0.24, 1) backwards;
     }
-    .take,
-    .switches button.tile,
-    .lead .clip-thumb,
-    .lead .clip-actions button {
+    /* One list for every control on Home. A shorter list here used to replace
+       the base one and drop transform and colour, so presses and hover colours
+       jumped while the corners eased. */
+    .home :is(.take, .tile, .clip-icon-btn, .open-config, .section-link),
+    .lead .clip-thumb {
       transition:
-        border-radius 0.42s var(--vice-ease-spring),
-        background-color 0.18s;
+        background-color var(--duration-fast) var(--ease-standard),
+        color var(--duration-fast) var(--ease-standard),
+        transform var(--duration-medium) var(--ease-standard),
+        border-radius var(--duration-medium) var(--vice-ease-spring);
     }
     .home .lead .clip-card:not(:first-child):hover .clip-thumb {
       border-radius: 50px 18px 50px 18px;

@@ -522,7 +522,9 @@ select option {
   border-radius: var(--radius-full);
   font-family: inherit;
   cursor: text;
-  transition: background-color var(--duration-fast) var(--vice-ease-spring);
+  transition:
+    background-color var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
 }
 
 .slider-value-button:hover,

@@ -169,11 +169,7 @@
   },
   "island": {
     "cannotReach": "Não foi possível comunicar com o daemon",
-    "notRecording": "Gravação desligada",
-    "keepsRetrying": "O Vice está tentando novamente",
-    "sessionRecording": "Gravando sessão",
-    "bufferRunning": "Buffer rodando",
-    "starting": "Iniciando"
+    "sessionRecording": "Gravando sessão"
   },
   "update": {
     "releaseNotes": "Notas de atualização",

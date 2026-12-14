@@ -184,11 +184,7 @@
   },
   "island": {
     "cannotReach": "Daemon nicht erreichbar",
-    "notRecording": "Keine Aufnahme",
-    "keepsRetrying": "Vice versucht es weiter",
-    "sessionRecording": "Session-Aufnahme",
-    "bufferRunning": "Puffer läuft",
-    "starting": "Startet"
+    "sessionRecording": "Session-Aufnahme"
   },
   "update": {
     "releaseNotes": "Versionshinweise",

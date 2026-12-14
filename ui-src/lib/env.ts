@@ -127,7 +127,18 @@ export function setNativeTrayLabels(openLabel: string, quitLabel: string): void 
 }
 
 /** Hide the window but leave the daemon recording. Native only. */
+/**
+ * Minimize and close-to-tray only hide the window, so a clip left playing in
+ * the viewer kept going with nothing on screen to stop it.
+ */
+export function pauseAllMedia(): void {
+  document.querySelectorAll<HTMLMediaElement>('video, audio').forEach(m => {
+    if (!m.paused) m.pause();
+  });
+}
+
 export function keepRunning(): void {
+  pauseAllMedia();
   if (IS_NATIVE) (window as unknown as {pywebview: PyWebView}).pywebview.api.keep_running();
 }
 
