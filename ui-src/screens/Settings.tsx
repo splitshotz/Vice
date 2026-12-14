@@ -1074,7 +1074,7 @@ export function Settings() {
               options={[
                 ['20', t('settings.discordSizeFree')],
                 ['50', t('settings.discordSizeBasic')],
-                ['500', t('settings.discordSizeNitro')],
+                ['1000', t('settings.discordSizeNitro')],
               ]}
             />
           </Row>

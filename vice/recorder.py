@@ -937,12 +937,22 @@ def list_gsr_audio_sources() -> dict:
     return {"sources": deduped, "warning": warning}
 
 
+# ffmpeg's x11grab needs the monitor's geometry, which only the listing gives.
+_BACKENDS_THAT_TAKE_A_NAME = frozenset({"gsr", "wf-recorder"})
+
+
 def _resolve_display_option(rc, backend: str, override: Optional[str] = None) -> Optional[dict]:
     selected = _selected_display_id(rc, override)
     if not selected:
         return None
     normalized_selected = selected.split("|", 1)[0].strip()
-    for opt in _display_options(backend):
+    options = _display_options(backend)
+    if not options and backend in _BACKENDS_THAT_TAKE_A_NAME:
+        # An empty list says nothing about the saved monitor. Falling back to
+        # "screen" here recorded whichever monitor came first (#336).
+        log.warning("Could not list displays for %s; capturing the saved %r", backend, normalized_selected)
+        return {"id": normalized_selected, "label": selected}
+    for opt in options:
         ident = str(opt.get("id") or "").strip()
         label = str(opt.get("label") or "").strip()
         if selected == ident or selected == label or normalized_selected == ident:
