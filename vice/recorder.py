@@ -1889,6 +1889,7 @@ class Recorder(ABC):
         # Set this before _build_session_cmd or _spawn_capture can yield. GSR
         # must know the path even while the capture process is still starting.
         self._session_path = out_path
+        spawn_outcome_unknown = False
 
         try:
             cmd = self._build_session_cmd(out_path)
@@ -1902,11 +1903,41 @@ class Recorder(ABC):
                 if cmd and cmd[0] in {"wf-recorder", "ffmpeg"}
                 else asyncio.subprocess.DEVNULL
             )
+            spawn_task = asyncio.create_task(_spawn_capture(cmd, stderr_target))
             try:
-                self._session_proc = await _spawn_capture(cmd, stderr_target)
+                self._session_proc = await asyncio.shield(spawn_task)
+            except asyncio.CancelledError:
+                # Do not cancel process creation: the OS writer may already
+                # exist even though _spawn_capture has not returned its handle.
+                # Wait through repeated cancellation until its outcome is known.
+                while not spawn_task.done():
+                    try:
+                        await asyncio.shield(spawn_task)
+                    except asyncio.CancelledError:
+                        continue
+                    except BaseException:
+                        # The spawn task failed; inspect its exception below.
+                        break
+                try:
+                    self._session_proc = spawn_task.result()
+                except OSError:
+                    # create_subprocess_exec failed before a writer was created.
+                    pass
+                except BaseException as exc:
+                    # No handle is available and the writer's state is unknown.
+                    spawn_outcome_unknown = True
+                    log.error("Could not establish session capture spawn outcome: %s", exc)
+                raise
             except Exception as exc:
+                # An OSError from create_subprocess_exec means no child was
+                # created. Other failures may happen after creation, so retain
+                # the reservation and replay exclusion conservatively.
+                spawn_outcome_unknown = not isinstance(exc, OSError)
                 log.error("Failed to start session recording: %s", exc)
                 return None
+            except BaseException:
+                spawn_outcome_unknown = True
+                raise
 
             self._session_program = _program_name(cmd)
             try:
@@ -1927,7 +1958,7 @@ class Recorder(ABC):
         finally:
             if not self._session_active:
                 proc = self._session_proc
-                stopped = proc is None
+                stopped = proc is None and not spawn_outcome_unknown
                 try:
                     if proc is not None:
                         try:

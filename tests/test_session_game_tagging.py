@@ -553,7 +553,7 @@ class SessionGameTaggingTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((self.root / "highlights" / f"{old_path.stem}.json").exists())
         await d._stop_session()
 
-    async def _cancel_real_capture(self, *, during_start: bool) -> None:
+    async def _cancel_real_capture(self, *, during_start: bool, during_spawn: bool = False) -> None:
         class Process:
             def __init__(self, pid):
                 self.pid = pid
@@ -573,6 +573,18 @@ class SessionGameTaggingTests(unittest.IsolatedAsyncioTestCase):
 
         first, second = Process(41001), Process(41002)
         terminating = asyncio.Event()
+        spawn_entered = asyncio.Event()
+        finish_spawn = asyncio.Event()
+        spawn_count = 0
+
+        async def create_subprocess_exec(*_args, **_kwargs):
+            nonlocal spawn_count
+            spawn_count += 1
+            proc = first if spawn_count == 1 else second
+            if spawn_count == 1 and during_spawn:
+                spawn_entered.set()
+                await finish_spawn.wait()
+            return proc
 
         def send_signal(proc, sig):
             if proc is first and sig == signal.SIGTERM:
@@ -584,15 +596,28 @@ class SessionGameTaggingTests(unittest.IsolatedAsyncioTestCase):
         with mock.patch("vice.recorder._spawn_capture", new=_spawn_capture), \
              mock.patch("vice.recorder._terminate_group", new=_terminate_group), \
              mock.patch("vice.recorder.asyncio.create_subprocess_exec",
-                        new=mock.AsyncMock(side_effect=[first, second])), \
+                        new=mock.AsyncMock(side_effect=create_subprocess_exec)), \
              mock.patch("vice.recorder._signal_group", side_effect=send_signal) as signals, \
              mock.patch("vice.recorder._register_capture") as register, \
              mock.patch("vice.recorder._unregister_capture") as unregister:
             if during_start:
                 task = asyncio.create_task(d._start_session())
-                await first.waiting.wait()
-                old_path = next(self.root.glob("Vice_Session_*.mp4"))
-                task.cancel()
+                if during_spawn:
+                    await spawn_entered.wait()
+                    old_path = next(self.root.glob("Vice_Session_*.mp4"))
+                    task.cancel()
+                    await asyncio.sleep(0)
+                    self.assertFalse(task.done())
+                    task.cancel()
+                    await asyncio.sleep(0)
+                    self.assertFalse(task.done())
+                    self.assertIn(old_path, d.recorder._reserved_output_paths)
+                    self.assertIn(old_path, d.recorder._session_paths)
+                    finish_spawn.set()
+                else:
+                    await first.waiting.wait()
+                    old_path = next(self.root.glob("Vice_Session_*.mp4"))
+                    task.cancel()
                 await terminating.wait()
             else:
                 await d._start_session()
@@ -606,6 +631,8 @@ class SessionGameTaggingTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(task.done())
             self.assertTrue(d._session_lock.locked())
             self.assertIs(d.recorder._session_proc, first)
+            self.assertIn(old_path, d.recorder._reserved_output_paths)
+            self.assertIn(old_path, d.recorder._session_paths)
             unregister.assert_not_called()
             # Configuration replacement must defer throughout readiness and
             # termination, not just while the daemon reports active capture.
@@ -626,6 +653,8 @@ class SessionGameTaggingTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(mock.call(first, signal.SIGKILL), signals.call_args_list)
             self.assertIsNone(recorder._session_proc)
             self.assertIsNone(recorder._session_path)
+            self.assertNotIn(old_path, recorder._reserved_output_paths)
+            self.assertIn(old_path, recorder._session_paths)
             self.assertEqual(recorder._session_program, "")
             self.assertFalse(recorder._session_active)
             self.assert_cleared()
@@ -650,6 +679,70 @@ class SessionGameTaggingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_cancelled_stop_reaps_capture_before_clearing_session(self) -> None:
         await self._cancel_real_capture(during_start=False)
+
+    async def test_cancelled_spawn_reaps_process_before_releasing_reservation(self) -> None:
+        await self._cancel_real_capture(during_start=True, during_spawn=True)
+
+    async def test_known_session_spawn_failure_releases_reservation(self) -> None:
+        paths = []
+
+        def command(path):
+            paths.append(path)
+            return ["missing-capture", str(path)]
+
+        recorder = self.daemon.recorder
+        with mock.patch.object(recorder, "_build_session_cmd", side_effect=command), \
+             mock.patch("vice.recorder._spawn_capture",
+                        new=mock.AsyncMock(side_effect=FileNotFoundError("capture not found"))):
+            result = await recorder.start_session()
+
+        path = paths[0]
+        self.assertIsNone(result)
+        self.assertNotIn(path, recorder._reserved_output_paths)
+        self.assertNotIn(path, recorder._session_paths)
+        self.assertFalse(path.exists())
+
+    async def test_cancelled_unknown_spawn_outcome_retains_reservation(self) -> None:
+        proc = mock.Mock(pid=41005, returncode=None, stderr=None)
+        spawning = asyncio.Event()
+        finish_spawn = asyncio.Event()
+
+        def command(path):
+            return ["capture", str(path)]
+
+        async def create_subprocess_exec(*_args, **_kwargs):
+            spawning.set()
+            await finish_spawn.wait()
+            return proc
+
+        recorder = self.daemon.recorder
+        with mock.patch.object(recorder, "_build_session_cmd", side_effect=command), \
+             mock.patch("vice.recorder._spawn_capture", new=_spawn_capture), \
+             mock.patch("vice.recorder.asyncio.create_subprocess_exec",
+                        new=mock.AsyncMock(side_effect=create_subprocess_exec)), \
+             mock.patch("vice.recorder._register_capture",
+                        side_effect=RuntimeError("registry update failed")):
+            task = asyncio.create_task(self.daemon._start_session())
+            await asyncio.wait_for(spawning.wait(), timeout=1)
+            path = recorder._session_path
+            self.assertIsNotNone(path)
+            task.cancel()
+            await asyncio.sleep(0)
+            self.assertFalse(task.done())
+            self.assertIn(path, recorder._reserved_output_paths)
+
+            finish_spawn.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        self.assertFalse(path.exists())
+        self.assertIn(path, recorder._reserved_output_paths)
+        self.assertIn(path, recorder._session_paths)
+        next_path = _next_session_path(
+            self.root, reserved_paths=recorder._reserved_output_paths,
+        )
+        self.assertNotEqual(next_path, path)
+        recorder._reserved_output_paths.discard(next_path)
 
     async def test_session_toggle_waits_for_recorder_replacement(self) -> None:
         d = self.daemon
