@@ -1,143 +1,281 @@
-/* Settings: section rail, cards, controls and the save bar. */
-
+/* Keep the save controls outside both scroll areas. */
 .settings {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
   gap: var(--spacing-4);
+  width: 100%;
+  max-width: 1220px;
   height: 100%;
   min-height: 0;
+  margin-inline: auto;
 }
-
 .settings-head h1 {
   margin: 0;
-  font-size: var(--text-heading-2-size);
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-size: clamp(44px, 4vw, 82px);
+  font-weight: 850;
+  line-height: 1.08;
+  letter-spacing: -0.045em;
 }
-
-.settings-head p {
-  margin: 2px 0 0;
-  color: var(--color-text-secondary);
-  font-size: 13px;
-}
-
-/* ── section rail ───────────────────────────────────────────────── */
-
 .settings-rail {
   display: flex;
-  gap: 4px;
-  padding: 4px;
-  border-radius: var(--radius-full);
-  background: var(--vice-surface-low);
-  overflow-x: auto;
-  scrollbar-width: none;
+  gap: 3px;
+  overflow: auto;
+  scrollbar-width: thin;
 }
-
-.settings-rail::-webkit-scrollbar {
-  display: none;
-}
-
 .rail-chip {
-  flex: none;
-  padding: 8px 15px;
-  border: none;
-  border-radius: var(--radius-full);
-  background: none;
-  color: var(--color-text-secondary);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-    background-color var(--duration-fast) var(--ease-standard),
-    color var(--duration-fast) var(--ease-standard);
-}
-
-@media (max-width: 1000px) {
-  .rail-chip {
-    padding: 8px 11px;
-  }
-}
-
-.rail-chip:hover {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 9px;
+  background: var(--vice-surface);
   color: var(--color-text-primary);
-  background: var(--color-overlay-hover);
+  border: none;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
 }
-
+.rail-chip svg {
+  flex: none;
+}
 .rail-chip[aria-current] {
   background: var(--color-accent);
   color: var(--color-on-accent);
-  font-weight: 600;
+  border-radius: 36px;
+  font-weight: 820;
 }
-
-/* The chip grows into its selected state rather than snapping. */
-.rail-chip {
-  transform-origin: center;
-}
-
-.rail-chip[aria-current] {
-  animation: chip-in var(--duration-medium) var(--vice-ease-spring);
-}
-
-@keyframes chip-in {
-  from {
-    transform: scale(0.9);
-  }
-}
-
 .rail-chip:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
 }
-
-/* ── cards ──────────────────────────────────────────────────────── */
-
 .settings-body {
-  flex: 1;
-  min-height: 0;
   overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-3);
-  padding-bottom: var(--spacing-4);
-  /* The last card has to be able to reach the top of the scroller, or the
-     rail cannot mark it as the section you are in. */
-  scroll-behavior: smooth;
+  min-width: 0;
+  min-height: 0;
 }
-
-.settings-body > :last-child {
-  margin-bottom: 40vh;
-}
-
-.settings-card {
-  padding: var(--spacing-4) var(--spacing-5) var(--spacing-2);
-  border-radius: var(--radius-container);
-  background: var(--raised);
-  scroll-margin-top: var(--spacing-3);
-}
-
 .settings-card h2 {
-  margin: 0 0 var(--spacing-2);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-text-accent);
+  margin: 0;
+  font-size: 33px;
+  font-weight: 760;
+  letter-spacing: -0.045em;
+  line-height: 40px;
 }
-
-/* ── rows ───────────────────────────────────────────────────────── */
-
+.pref-explain {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+.pref-group {
+  padding-top: 10px;
+  margin-top: 12px;
+  min-width: 0;
+}
+.pref-group h3 {
+  color: var(--color-text-accent);
+  font-size: 18px;
+  letter-spacing: -0.02em;
+  font-weight: 710;
+  line-height: 24px;
+  margin: 0 0 10px 20px;
+}
+.pref-fold {
+  background: var(--vice-surface-high);
+  border-radius: var(--radius-container);
+  margin-top: 12px;
+  padding-inline: 20px;
+  min-width: 0;
+}
+.pref-fold[open] {
+  padding-bottom: 16px;
+}
+.pref-fold summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 56px;
+  list-style: none;
+}
+.pref-fold small {
+  margin-left: auto;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.pref-fold summary svg {
+  flex: none;
+}
+.pref-fold[open] summary svg {
+  transform: rotate(180deg);
+}
+.pref-fold summary:focus-visible {
+  outline: 2px solid var(--color-accent);
+  border-radius: var(--radius-element);
+}
 .srow {
   display: flex;
   align-items: center;
-  gap: var(--spacing-5);
-  padding: var(--spacing-3) 0;
-  border-top: 1px solid var(--color-border);
+  gap: 12px;
+  min-height: 48px;
+  background: var(--vice-surface);
+  padding: 12px 20px;
+  margin-top: 3px;
+  border-radius: 5px;
+}
+.pref-group h3 + .srow {
+  border-top-left-radius: 26px;
+  border-top-right-radius: 26px;
+}
+.pref-group .srow:last-child {
+  border-bottom-left-radius: 26px;
+  border-bottom-right-radius: 26px;
+}
+.srow-label em {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+  font-style: normal;
+  padding: 2px 8px;
+  margin-left: 8px;
+  border-radius: var(--radius-full);
+  background: var(--control);
+  color: var(--on-control);
+}
+.save-bar .btn:disabled {
+  opacity: 1;
+  color: var(--color-text-secondary);
+  background: var(--vice-surface-highest);
+}
+/* The sidebar expands at 901px. Use the space left for Settings to
+   decide when to drop the icons. Longer translations can use two rows. */
+@media (width < 1150px) {
+  .settings {
+    container-type: inline-size;
+  }
+  .settings-rail {
+    flex-wrap: wrap;
+  }
+  .rail-chip {
+    gap: 4px;
+    padding-inline: 5px;
+  }
+  .rail-chip svg {
+    width: 17px;
+    height: 17px;
+  }
+  @container (width < 720px) {
+    .rail-chip svg {
+      display: none;
+    }
+  }
 }
 
-.settings-card h2 + .srow {
-  border-top: none;
+@media (min-width: 1150px) {
+  .settings {
+    grid-template-columns: 236px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    column-gap: 24px;
+  }
+  .settings-head {
+    grid-column: 1/-1;
+  }
+  .settings-rail {
+    flex-direction: column;
+    align-self: start;
+    max-height: 100%;
+    border-radius: 26px;
+  }
+  .rail-chip {
+    min-height: 52px;
+    padding: 8px 20px;
+    justify-content: flex-start;
+    gap: 14px;
+    font-size: 15px;
+    overflow-wrap: anywhere;
+  }
+  .settings-card h2 {
+    line-height: 52px;
+  }
+  .save-bar {
+    grid-column: 2;
+  }
+}
+/* Each column needs space for both the explanation and a 300px control. */
+@media (min-width: 2000px) {
+  .settings {
+    max-width: 2160px;
+    grid-template-columns: 248px minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, auto) auto;
+    align-content: start;
+    row-gap: 20px;
+    padding-top: min(5vh, 72px);
+  }
+  .settings-card:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 20px;
+    align-items: start;
+  }
+  .settings-card :is(h2, .pref-explain),
+  .settings .save-bar {
+    grid-column: 1/-1;
+  }
+  .subsection {
+    min-width: 0;
+  }
+  .pref-explain {
+    font-size: 15px;
+    margin-bottom: 8px;
+  }
+  .settings .srow-label strong,
+  .pref-fold summary,
+  .rail-chip {
+    font-size: 16px;
+  }
+  .settings .srow-label span,
+  .pref-fold small {
+    font-size: 14px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.perf-low) .rail-chip {
+    transition:
+      border-radius 0.42s var(--vice-ease-spring),
+      background-color 0.18s;
+  }
+  :root:not(.perf-low) .rail-chip:hover {
+    border-radius: 20px;
+  }
+  :root:not(.perf-low) .rail-chip[aria-current] {
+    transform-origin: left;
+    animation: glide 0.4s cubic-bezier(0.3, 0.1, 0.2, 1) backwards;
+  }
+  :root:not(.perf-low) .settings-card h2 {
+    animation: emphasis 0.44s cubic-bezier(0.25, 0.2, 0.12, 1) backwards;
+    transform-origin: left center;
+  }
+}
+@keyframes glide {
+  0% {
+    transform: scaleX(0.4);
+    border-radius: 12px;
+  }
+  65% {
+    transform: scaleX(1.04);
+    border-radius: 44px;
+  }
+  100% {
+    transform: scaleX(1);
+  }
 }
 
 .srow[data-stack] {
@@ -151,17 +289,18 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 4px;
 }
 
 .srow-label strong {
-  font-size: 13.5px;
+  font-size: 15px;
+  line-height: 22px;
   font-weight: 600;
 }
 
 .srow-label span {
-  font-size: 12px;
-  line-height: 1.55;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--color-text-secondary);
   max-width: 62ch;
 }
@@ -185,7 +324,8 @@
 /* One width for every control, so the right-hand edge is a single line down
    the card instead of stepping in and out with each control's content. */
 .srow-control {
-  flex: 0 0 300px;
+  flex: 0 0 min(45%, 300px);
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -268,6 +408,7 @@
 }
 
 .select {
+  height: 40px;
   appearance: none;
   width: 100%;
   min-width: 0;
@@ -325,7 +466,7 @@ select option {
   appearance: none;
   flex: 1;
   min-width: 0;
-  height: 8px;
+  height: 14px;
   border-radius: var(--radius-full);
   background: linear-gradient(
     to right,
@@ -337,12 +478,12 @@ select option {
 
 .slider input[type='range']::-webkit-slider-thumb {
   appearance: none;
-  width: 18px;
-  height: 18px;
+  width: 6px;
+  height: 32px;
   border: none;
   border-radius: var(--radius-full);
   background: var(--color-accent);
-  box-shadow: 0 0 0 3px var(--vice-surface-low);
+  box-shadow: 0 0 0 4px var(--vice-surface);
   cursor: grab;
   transition: transform var(--duration-fast) var(--vice-ease-spring);
 }
@@ -364,7 +505,9 @@ select option {
 .slider-value {
   min-width: 58px;
   text-align: right;
-  font-size: 12.5px;
+  font-size: 17px;
+  font-weight: 770;
+  line-height: 24px;
   font-variant-numeric: tabular-nums;
   color: var(--color-text-accent);
 }
@@ -746,16 +889,12 @@ select option {
   gap: var(--spacing-2);
   padding: 10px 10px 10px var(--spacing-4);
   border-radius: var(--radius-container);
-  background: var(--color-background-popover);
-  box-shadow: var(--shadow-med);
-  transition:
-    box-shadow var(--duration-medium) var(--ease-standard),
-    background-color var(--duration-medium) var(--ease-standard);
+  background: var(--raised);
+  transition: background-color var(--duration-medium) var(--ease-standard);
 }
 
 .save-bar[data-dirty] {
   background: var(--control);
-  box-shadow: var(--shadow-high);
 }
 
 .save-state {
@@ -772,7 +911,7 @@ select option {
   font-weight: 600;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 680px) {
   .srow {
     flex-direction: column;
     align-items: stretch;
@@ -786,9 +925,6 @@ select option {
     justify-content: flex-start;
   }
 
-  .settings-card {
-    padding: var(--spacing-4) var(--spacing-4) var(--spacing-2);
-  }
 }
 
 /* A capture button with a Clear beside it, for a key that is allowed to be

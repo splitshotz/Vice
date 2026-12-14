@@ -703,7 +703,6 @@
     "secAppearance": "Appearance",
     "closeToTray": "Close to tray",
     "closeToTrayHelp": "Keep Vice in the tray when you close the window. Either way, recording continues.",
-    "secAdvanced": "Advanced",
     "cardDiscord": "Discord Rich Presence",
     "optAutoRecommended": "Auto (recommended)",
     "bufferDuration": "Buffer duration",

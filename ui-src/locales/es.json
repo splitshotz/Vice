@@ -697,7 +697,6 @@
     "secAppearance": "Apariencia",
     "closeToTray": "Mantener en la bandeja al cerrar",
     "closeToTrayHelp": "Mantiene Vice en la bandeja del sistema cuando cierras la ventana. En cualquier caso, la grabación continúa.",
-    "secAdvanced": "Avanzado",
     "cardDiscord": "Discord Rich Presence",
     "optAutoRecommended": "Automático (recomendado)",
     "bufferDuration": "Duración del búfer",

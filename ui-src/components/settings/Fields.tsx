@@ -23,18 +23,23 @@ export function Row({
   help,
   note,
   stack,
+  immediate,
   children,
 }: {
   label: string;
   help?: ReactNode;
   note?: RowNote | null;
   stack?: boolean;
+  immediate?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="srow" data-stack={stack || undefined}>
       <div className="srow-label">
-        <strong>{label}</strong>
+        <strong>
+          {label}
+          {immediate ? <em>{t('preferences.instant')}</em> : null}
+        </strong>
         {help ? <span>{help}</span> : null}
         {note?.text ? (
           <span className="srow-note" data-tone={note.tone ?? 'plain'}>

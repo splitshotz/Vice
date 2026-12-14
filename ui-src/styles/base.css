@@ -347,7 +347,6 @@ body {
 }
 
 .frame-content > .clips,
-.frame-content > .settings,
 .frame-content > .editor,
 .frame-content > .about {
   animation: rise-in var(--duration-medium) var(--ease-standard) backwards;
@@ -398,23 +397,10 @@ body {
   animation-delay: 175ms;
 }
 
-/* The settings cards come in as a column, which reads as the page settling
-   rather than eight separate arrivals. */
-.settings-body > .settings-card {
-  animation: rise-in var(--duration-medium) var(--ease-standard) backwards;
-}
-.settings-body > .settings-card:nth-child(2) {
-  animation-delay: 30ms;
-}
-.settings-body > .settings-card:nth-child(n + 3) {
-  animation-delay: 60ms;
-}
-
 .perf-low .frame-content > *,
 .perf-low .clip-grid > *,
 .perf-low .clip-row > *,
 .perf-low .tiles > *,
-.perf-low .playlist-row > *,
-.perf-low .settings-body > .settings-card {
+.perf-low .playlist-row > * {
   animation: none;
 }
