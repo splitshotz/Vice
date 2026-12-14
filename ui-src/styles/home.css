@@ -1469,6 +1469,9 @@ kbd {
 .home .clip-icon-btn {
   width: 32px;
   height: 32px;
+  /* Half the height, not --radius-full: a spring from 9999px to the hover
+     radius overshoots through zero, so the button flashed square. */
+  border-radius: 16px;
 }
 .home .clip-actions {
   margin-top: 4px;
@@ -1575,7 +1578,7 @@ kbd {
   text-align: left;
   background: var(--color-accent);
   color: var(--color-on-accent);
-  border-radius: 42px;
+  border-radius: calc(var(--key) / 2);
   padding: 8px 20px 8px 8px;
   gap: 14px;
 }
@@ -1767,6 +1770,7 @@ kbd {
 .home .lead .clip-card:first-child .clip-icon-btn {
   width: 40px;
   height: 44px;
+  border-radius: 22px;
 }
 .home .lead .clip-card:first-child .clip-icon-btn svg {
   stroke-width: 2.05;
@@ -1776,10 +1780,10 @@ kbd {
 .home .lead .clip-card:first-child .share-actions .clip-icon-btn {
   background: var(--color-accent);
   color: var(--color-on-accent);
-  border-radius: 4px 26px 26px 4px;
+  border-radius: 4px 22px 22px 4px;
 }
 .home .lead .clip-card:first-child .share-actions .clip-icon-btn:first-child {
-  border-radius: 26px 4px 4px 26px;
+  border-radius: 22px 4px 4px 22px;
   width: 51px;
 }
 .home .lead .clip-card:first-child .share-actions {
