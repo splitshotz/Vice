@@ -2609,6 +2609,54 @@ class EditorApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(session, reserved)
             self.assertIn(allocated, reserved)
 
+    async def test_pending_exports_block_names_without_advancing_recording_numbers(self) -> None:
+        from vice.recorder import GSRRecorder, _next_clip_path, _next_session_path
+
+        clip = self.output_dir / "source.mp4"
+        clip.write_bytes(b"synthetic")
+        self.server.add_clip(clip)
+        self.server._meta["source"] = {"duration": 10, "width": 1920, "height": 1080, "audio_streams": 0}
+        project = self._project([
+            {"id": "i1", "kind": "clip", "trackId": "V1",
+             "clipId": "source", "start": 0, "dur": 2, "offset": 0},
+        ])
+        recorder = GSRRecorder(self.server.cfg)
+        self.server.reserved_output_paths_cb = lambda: recorder._reserved_output_paths
+        reserved = recorder._reserved_output_paths
+        for filename, allocate, template, expected, following, released in (
+            ("Vice_Session_99", _next_session_path, "", "Vice_Session_1.mkv", "Vice_Session_2.mkv", "Vice_Session_1.mp4"),
+            ("Vice_Session_1", _next_session_path, "", "Vice_Session_1_2.mkv", "Vice_Session_2.mkv", "Vice_Session_1.mp4"),
+            ("capture_99", _next_clip_path, "capture_$n", "capture_1.mkv", "capture_2.mkv", "capture_1.mp4"),
+            ("other_1", _next_session_path, "other_$n", "other_1_2.mkv", "other_2.mkv", "other_1.mp4"),
+        ):
+            with self.subTest(filename=filename), mock.patch.object(self.server._exports, "start") as start:
+                async with self.client.post(f"{self.base}/api/editor/export",
+                        json={"project": project, "filename": filename}) as resp:
+                    self.assertEqual(resp.status, 200)
+                final = self.output_dir / f"{filename}.mp4"
+                self.assertIn(final, reserved)
+                self.assertFalse(final.exists())
+                first = second = None
+                try:
+                    first = allocate(self.output_dir, ext="mkv", template=template,
+                                     reserved_paths=reserved)
+                    self.assertEqual(first.name, expected)
+                    second = allocate(self.output_dir, ext="mkv", template=template,
+                                      reserved_paths=reserved)
+                    self.assertEqual(second.name, following)
+                    self.assertNotEqual(first.stem, final.stem)
+                finally:
+                    start.call_args.kwargs["cleanup"]()
+                    if first is not None:
+                        reserved.discard(first)
+                    if second is not None:
+                        reserved.discard(second)
+                self.assertNotIn(final, reserved)
+                self.assertNotIn(final, reserved.pending_exports)
+                after = allocate(self.output_dir, template=template, reserved_paths=reserved)
+                self.assertEqual(after.name, released)
+                reserved.discard(after)
+
     async def test_export_rejects_invalid_projects(self) -> None:
         async with self.client.post(f"{self.base}/api/editor/export", json={
             "project": self._project([

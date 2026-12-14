@@ -55,7 +55,7 @@ from .playlists import (IMAGE_PREFIX, PlaylistStore, build_tag_index,
 from .recorder import (IMAGE_EXTS, KEEP_ALL_STREAMS, _available_encoders,
                        _is_nvidia, filename_tag, list_display_options,
                        list_gsr_audio_sources, next_image_path,
-                       slugify_clip_name, video_name_available)
+                       slugify_clip_name, video_name_available, OutputReservations)
 from . import recording_names
 from .config import discord_size
 from .runtime import actual_home_dir, load_user_systemd_env, resolve_path, session_launch_env
@@ -1184,8 +1184,8 @@ class ShareServer:
 
         # Injected by ViceDaemon so /api/trigger works
         self.trigger_clip_cb: Optional[Callable[[], Coroutine]] = None
-        self.reserved_output_paths_cb: Optional[Callable[[], set[Path]]] = None
-        self._standalone_reservations: set[Path] = set()
+        self.reserved_output_paths_cb: Optional[Callable[[], OutputReservations]] = None
+        self._standalone_reservations = OutputReservations()
         # Injected so the Settings "Check now" button can skip the daily wait.
         self.check_update_cb: Optional[Callable[[], Coroutine]] = None
         # Injected so /api/status can report live state
@@ -2233,7 +2233,7 @@ class ShareServer:
         await self._broadcast_clip(slug, path)
         return web.json_response({"ok": True, "game": game or None})
 
-    def _reserved_recordings(self) -> set[Path]:
+    def _reserved_recordings(self) -> OutputReservations:
         return (self.reserved_output_paths_cb() if self.reserved_output_paths_cb
                 else self._standalone_reservations)
 
@@ -2925,7 +2925,7 @@ class ShareServer:
             return web.json_response(
                 {"ok": False, "error": "a file with that name already exists or is reserved"},
                 status=400)
-        reservations.add(final)
+        reservations.reserve_export(final)
 
         def cleanup() -> None:
             reservations.discard(final)

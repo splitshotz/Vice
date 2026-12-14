@@ -1751,6 +1751,22 @@ def _encoder_flags(encoder: str, crf: int, depth: str = "8") -> list[str]:
 # Abstract base
 # ──────────────────────────────────────────────────────────────────────────────
 
+class OutputReservations(set[Path]):
+    """Shared collision reservations, with pending exports excluded from numbering."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.pending_exports: set[Path] = set()
+
+    def reserve_export(self, path: Path) -> None:
+        self.add(path)
+        self.pending_exports.add(path)
+
+    def discard(self, path: Path) -> None:
+        self.pending_exports.discard(path)
+        super().discard(path)
+
+
 class Recorder(ABC):
     """Base class for recording backends."""
 
@@ -1783,7 +1799,7 @@ class Recorder(ABC):
         self._session_paths: set[Path] = set()
         # Path selection is synchronous on the daemon's event loop. Reserving
         # before the next await makes clip/session allocation indivisible.
-        self._reserved_output_paths: set[Path] = set()
+        self._reserved_output_paths = OutputReservations()
         self._session_start: float = 0.0
         self._session_program = ""
         # Why the last clip failed, for the toast. A generic "check the log"
@@ -2229,6 +2245,10 @@ def _typed_number_names(
     reserved_paths: Optional[set[Path]],
 ) -> tuple[set[str], recording_names.NameIndex]:
     names = _media_file_names(out_dir) | _reserved_names_in(out_dir, reserved_paths)
+    if isinstance(reserved_paths, OutputReservations):
+        # An export may already have published its file but not completed its
+        # registration. Count it only once the export has released its path.
+        names.difference_update(_reserved_names_in(out_dir, reserved_paths.pending_exports))
     entries = recording_names.load_index(out_dir)
     numbers = set()
     for name in names:

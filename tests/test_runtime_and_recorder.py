@@ -803,7 +803,10 @@ class ViceDaemonClipFlowTests(unittest.IsolatedAsyncioTestCase):
                         daemon = main_mod.ViceDaemon()
 
         # _wire_recorder must set both callbacks, not just on_clip_saved.
-        first._reserved_output_paths = {Path("/tmp/synthetic-uncertain-writer.mp4")}
+        first._reserved_output_paths = recorder_mod.OutputReservations()
+        first._reserved_output_paths.add(Path("/tmp/synthetic-uncertain-writer.mp4"))
+        export = Path("/tmp/synthetic-pending-export.mp4")
+        first._reserved_output_paths.reserve_export(export)
         daemon._wire_recorder(first)
         self.assertEqual(first._cb, daemon._on_clip_saved)
         self.assertEqual(first.clip_tag_cb, daemon._clip_game_tag)
@@ -819,6 +822,7 @@ class ViceDaemonClipFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(second._cb, daemon._on_clip_saved)
         self.assertEqual(second.clip_tag_cb, daemon._clip_game_tag)
         self.assertIs(second._reserved_output_paths, first._reserved_output_paths)
+        self.assertIn(export, second._reserved_output_paths.pending_exports)
 
     async def _follow_mouse_daemon(self, samples: list) -> tuple:
         """Daemon with follow-the-pointer on and a scripted pointer sequence."""

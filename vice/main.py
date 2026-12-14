@@ -54,7 +54,7 @@ from .overlay_host import KeyOverlayHost
 from .platform_info import detect_platform
 from . import gsr_install
 from .voice import VoiceListener, get_model_path, is_vosk_available
-from .recorder import (GSR_WINDOW_CAPTURE_WAYLAND_ERROR, GSRRecorder, capture_screenshot,
+from .recorder import (GSR_WINDOW_CAPTURE_WAYLAND_ERROR, GSRRecorder, OutputReservations, capture_screenshot,
                        create_recorder, filename_tag, gsr_flatpak_installed, gsr_source,
                        refresh_gsr_probes,
                        gsr_window_capture_supported, reap_orphaned_captures)
@@ -770,7 +770,7 @@ class ViceDaemon:
         new_recorder = create_recorder(self.cfg)
         # Preserve unresolved writer reservations across backend replacement.
         # ShareServer's export cleanup also retains this same set.
-        new_recorder._reserved_output_paths = getattr(old_recorder, "_reserved_output_paths", set())
+        new_recorder._reserved_output_paths = getattr(old_recorder, "_reserved_output_paths", OutputReservations())
         self._wire_recorder(new_recorder)
 
         await old_recorder.stop()
