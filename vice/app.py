@@ -38,6 +38,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
 from . import __version__
+from . import file_clipboard
 from .runtime import (VICE_FLATPAK_ID, actual_home_dir, claim_daemon_lock,
                       daemon_is_running, in_vice_flatpak,
                       normalize_runtime_environment, systemd_unit_loaded)
@@ -934,6 +935,117 @@ def _patch_pywebview_qt_permissions() -> None:
     QWebEnginePage.setFeaturePermission = _patched
 
 
+_file_portal = file_clipboard.FileTransferPortal()
+_qt_invoker = None
+
+
+def _run_on_qt_thread(fn) -> bool:
+    """Run *fn* on the Qt GUI thread, or return False when the window is not
+    Qt. pywebview calls bridge methods on worker threads, and the clipboard
+    belongs to the GUI thread."""
+    global _qt_invoker
+    try:
+        from PyQt6.QtCore import QObject, Qt, pyqtSignal, pyqtSlot
+        from PyQt6.QtGui import QGuiApplication
+    except ImportError:
+        return False
+    app = QGuiApplication.instance()
+    if app is None:
+        return False
+    if _qt_invoker is None:
+        class _Invoker(QObject):
+            call = pyqtSignal(object)
+
+            def __init__(self) -> None:
+                super().__init__()
+                self.call.connect(self.run, Qt.ConnectionType.QueuedConnection)
+
+            @pyqtSlot(object)
+            def run(self, task) -> None:
+                task()
+
+        invoker = _Invoker()
+        invoker.moveToThread(app.thread())
+        _qt_invoker = invoker
+    _qt_invoker.call.emit(fn)
+    return True
+
+
+_file_mime_class = None
+_file_mime = None  # the copy on the clipboard, kept alive alongside Qt's reference
+
+
+def _file_mime_data_class():
+    """QMimeData that hands out a fresh File Transfer portal key each time an
+    app asks for one, the way GTK does. A transfer serves one paste, so a
+    key made once at copy time would let the clip be pasted only once."""
+    global _file_mime_class
+    if _file_mime_class is None:
+        from PyQt6.QtCore import QByteArray, QMimeData
+
+        class _FileMimeData(QMimeData):
+            def __init__(self, paths: list[Path], offer_portal: bool) -> None:
+                super().__init__()
+                self._paths = paths
+                self.setData(file_clipboard.URI_LIST_MIME,
+                             QByteArray(file_clipboard.uri_list(paths)))
+                if offer_portal:
+                    # Placeholders so the types are offered; retrieveData
+                    # fills them in when a paste asks.
+                    for mime_type in file_clipboard.PORTAL_MIME_TYPES:
+                        self.setData(mime_type, QByteArray())
+
+            def retrieveData(self, mime_type, preferred_type):
+                if mime_type in file_clipboard.PORTAL_MIME_TYPES:
+                    key = _file_portal.register(self._paths)
+                    log.debug("copy_files_to_clipboard: %s asked, key %s", mime_type,
+                              "registered" if key else "unavailable")
+                    return QByteArray(key.encode() if key else b"")
+                return super().retrieveData(mime_type, preferred_type)
+
+        _file_mime_class = _FileMimeData
+    return _file_mime_class
+
+
+def _copy_files_with_qt(paths: list[Path]) -> bool:
+    """Own the clipboard with the files, as a file manager does: the URI
+    list plus a File Transfer portal key, so sandboxed apps such as Flatpak
+    Discord can read them too. False when this window cannot do it, and the
+    caller falls back to the daemon's copy."""
+    if not paths or not all(p.is_file() for p in paths):
+        return False
+    try:
+        from PyQt6.QtGui import QGuiApplication
+    except ImportError:
+        return False
+    if QGuiApplication.instance() is None:
+        return False
+
+    # Whatever the last copy registered can no longer be pasted.
+    _file_portal.stop_all()
+    offer_portal = _file_portal.available()
+    done = threading.Event()
+    copied: list[bool] = []
+
+    def apply() -> None:
+        global _file_mime
+        try:
+            mime = _file_mime_data_class()(paths, offer_portal)
+            QGuiApplication.clipboard().setMimeData(mime)
+            _file_mime = mime
+            copied.append(True)
+        except Exception:
+            log.exception("Could not put the files on the clipboard")
+        finally:
+            done.set()
+
+    if not _run_on_qt_thread(apply) or not done.wait(5.0):
+        return False
+    log.debug("copy_files_to_clipboard: %s, portal %s",
+              [p.name for p in paths], "offered" if offer_portal else "unavailable")
+    return bool(copied)
+
+
 def _close_window_after_bridge(win) -> None:
     """Let pywebview return the JS call before tearing down its event loop."""
     caller = threading.current_thread()
@@ -1009,6 +1121,16 @@ def _run_webview(url: str) -> None:
             except Exception:
                 # Logging the failure to log would be the same failure.
                 pass
+
+        def copy_files_to_clipboard(self, paths: list) -> bool:
+            """Copy files the way a file manager does, so they paste into
+            sandboxed apps too. Invoked from JS as
+            window.pywebview.api.copy_files_to_clipboard([path, ...])."""
+            try:
+                return _copy_files_with_qt([Path(str(p)) for p in paths or []])
+            except Exception:
+                log.exception("copy_files_to_clipboard failed")
+                return False
 
         def copy_to_clipboard(self, text: str) -> bool:
             """Copy `text` to the system clipboard via wl-copy / xclip / xsel.

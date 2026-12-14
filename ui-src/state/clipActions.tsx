@@ -1,7 +1,7 @@
 import {useCallback, useMemo, useState, type ReactNode} from 'react';
 
 import {api} from '../lib/api';
-import {copyShareLink, shareButtonLabel, shareClip} from '../lib/share';
+import {copiedFileDetail, copyShareLink, shareButtonLabel, shareClip} from '../lib/share';
 import {clipTitle, type Clip} from '../lib/types';
 import type {ClipActions} from '../components/ClipCard';
 import {ContextMenu} from '../components/ContextMenu';
@@ -94,12 +94,13 @@ export function useClipActions(shown?: readonly Clip[]): {actions: ClipActions; 
   );
 
   const discordFile = Boolean(state.config?.sharing?.share_discord_file);
+  const closeToTray = state.config?.ui?.close_to_tray === true;
   const share = useCallback(
     (clip: Clip) => {
       const currentClip = state.clips.find(candidate => candidate.slug === clip.slug) ?? clip;
-      void shareClip(currentClip, discordFile, notify, setManualCopy);
+      void shareClip(currentClip, discordFile, notify, setManualCopy, closeToTray);
     },
-    [discordFile, notify, state.clips],
+    [closeToTray, discordFile, notify, state.clips],
   );
 
   const reveal = useCallback(
@@ -111,9 +112,9 @@ export function useClipActions(shown?: readonly Clip[]): {actions: ClipActions; 
     (clip: Clip) =>
       void api
         .copyClipFile(clip.slug)
-        .then(() => say(t('card.videoCopied')))
+        .then(copy => say(t('card.videoCopied'), copiedFileDetail(undefined, copy, closeToTray)))
         .catch(fail(t('card.errCopyVideo'))),
-    [fail, say],
+    [closeToTray, fail, say],
   );
 
   const renameClip = useRenameClip();

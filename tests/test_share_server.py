@@ -808,6 +808,60 @@ class ShareServerCopyFileTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(body["ok"])
             self.assertNotIn("proc", spawned)
 
+    async def test_the_window_is_told_where_the_discord_copy_is(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            clip = Path(tmp) / "Vice_Clip_1.mp4"
+            clip.write_bytes(b"full size")
+            small = Path(tmp) / ".discord" / "Vice_Clip_1_9_0.mp4"
+            small.parent.mkdir()
+            small.write_bytes(b"small")
+            server = ShareServer(Config())
+            server._clips = {"Vice_Clip_1": clip}
+
+            req = mock.MagicMock()
+            req.match_info = {"slug": "Vice_Clip_1"}
+            req.query = {"discord": "1"}
+            with mock.patch.object(server, "_prepare_discord_copy",
+                                   mock.AsyncMock(return_value=small)), \
+                 mock.patch("asyncio.create_subprocess_exec") as spawn:
+                resp = await server._api_clipboard_file(req)
+
+            self.assertEqual(json.loads(resp.text), {"ok": True, "path": str(small.resolve())})
+            spawn.assert_not_called()
+
+    async def test_the_window_gets_the_original_without_the_discord_option(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            clip = Path(tmp) / "Vice_Clip_1.mp4"
+            clip.write_bytes(b"data")
+            server = ShareServer(Config())
+            server._clips = {"Vice_Clip_1": clip}
+
+            req = mock.MagicMock()
+            req.match_info = {"slug": "Vice_Clip_1"}
+            req.query = {}
+            resp = await server._api_clipboard_file(req)
+
+            self.assertEqual(json.loads(resp.text)["path"], str(clip.resolve()))
+
+    async def test_a_clip_too_long_for_discord_is_reported_to_the_window(self) -> None:
+        from vice.editor import DiscordTooLarge
+        with tempfile.TemporaryDirectory() as tmp:
+            clip = Path(tmp) / "Vice_Clip_1.mp4"
+            clip.write_bytes(b"data")
+            server = ShareServer(Config())
+            server._clips = {"Vice_Clip_1": clip}
+
+            req = mock.MagicMock()
+            req.match_info = {"slug": "Vice_Clip_1"}
+            req.query = {"discord": "1"}
+            with mock.patch.object(server, "_prepare_discord_copy", mock.AsyncMock(
+                    side_effect=DiscordTooLarge("Trim it shorter first."))):
+                resp = await server._api_clipboard_file(req)
+
+            body = json.loads(resp.text)
+            self.assertFalse(body["ok"])
+            self.assertIn("Trim it shorter", body["error"])
+
 
 @unittest.skipUnless(ShareServer is not None, "aiohttp is not installed")
 class PreviewProxyTests(unittest.IsolatedAsyncioTestCase):

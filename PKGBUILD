@@ -26,6 +26,10 @@ depends=(
     'gst-plugins-good'
     'wl-clipboard'
     'xclip'
+    # Copied clips paste into Flatpak apps such as Discord through the File
+    # Transfer portal, which Vice reaches through PyGObject. Also the
+    # keyboard overlay.
+    'python-gobject'
     'cloudflared'
     # Focused-window detection for game tagging, auto playlists and Discord
     # presence. Without these it silently detects nothing. Issue 152.
@@ -36,7 +40,6 @@ depends=(
 optdepends=(
     'wf-recorder: Wayland fallback recording backend'
     'kdotool: game detection on KDE Plasma Wayland'
-    'python-gobject: keyboard overlay'
     'python-cairo: keyboard overlay'
     'gtk-layer-shell: keyboard overlay on Wayland'
     'python-vosk-git: voice clipping'
