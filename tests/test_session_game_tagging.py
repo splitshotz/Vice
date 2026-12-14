@@ -98,8 +98,9 @@ class SessionGameTaggingTests(unittest.IsolatedAsyncioTestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    async def test_session_uses_configured_clip_template(self) -> None:
-        self.daemon.cfg.output.clip_name_template = "  recording_$n_$game  "
+    async def test_session_uses_configured_session_template(self) -> None:
+        self.daemon.cfg.output.clip_name_template = "clip_$n"
+        self.daemon.cfg.output.session_name_template = "  recording_$n_$game  "
         await self.daemon._start_session()
         self.assertEqual(
             self.daemon._session_path.name, "recording_1_Counter-Strike-2.mp4"
@@ -113,6 +114,12 @@ class SessionGameTaggingTests(unittest.IsolatedAsyncioTestCase):
             game="Counter-Strike 2", session=True,
         )
         self.assertEqual(self.daemon._last_clip_game, "Earlier replay")
+
+    async def test_custom_clip_template_does_not_change_default_session_name(self) -> None:
+        self.daemon.cfg.output.clip_name_template = "clip_$n"
+        await self.daemon._start_session()
+        self.assertEqual(self.daemon._session_path.name, "Vice_Session_1_Counter-Strike-2.mp4")
+        await self.daemon._stop_session()
 
     def assert_cleared(self) -> None:
         self.assertFalse(self.daemon._session_active)
@@ -728,16 +735,77 @@ class SessionNameTemplateTests(unittest.TestCase):
             path.name, "recording_1_2026-11-15_0905_Deep-Rock-Galactic.mkv"
         )
 
-    def test_clips_and_sessions_share_numbering_across_containers(self) -> None:
+    def test_independent_numbering_with_identical_templates_across_containers(self) -> None:
         template = "recording_$n"
+        # Legacy custom clips predate the type index.
+        (self.root / "recording_5.mp4").write_bytes(b"legacy clip")
         clip = _next_clip_path(self.root, template=template)
+        self.assertEqual(clip.name, "recording_6.mp4")
         clip.touch()
         session = _next_session_path(self.root, "mkv", template=template)
-        self.assertEqual(session.name, "recording_2.mkv")
+        self.assertEqual(session.name, "recording_1.mkv")
         session.touch()
+        # Reopen the persisted index for every allocation, as after restart.
+        for expected in range(2, 6):
+            session = _next_session_path(self.root, "mkv", template=template)
+            suffix = "_2" if expected == 5 else ""
+            self.assertEqual(session.name, f"recording_{expected}{suffix}.mkv")
+            session.touch()
+        self.assertEqual(_next_clip_path(self.root, template=template).name, "recording_7.mp4")
+        next_session = _next_session_path(self.root, template=template)
+        self.assertEqual(next_session.name, "recording_6_2.mp4")
+        next_session.touch()
+        self.assertEqual(_next_session_path(self.root, template=template).name, "recording_7.mp4")
+        self.assertEqual((self.root / "recording_5.mp4").read_bytes(), b"legacy clip")
+
+    def test_distinct_patterns_do_not_share_numbers(self) -> None:
+        (self.root / "clip_8.mp4").touch()
+        session = _next_session_path(self.root, template="session_$n")
+        self.assertEqual(session.name, "session_1.mp4")
+        session.touch()
+        self.assertEqual(_next_clip_path(self.root, template="clip_$n").name, "clip_9.mp4")
+        self.assertEqual(_next_session_path(self.root, template="session_$n").name, "session_2.mp4")
+
+    def test_custom_session_does_not_advance_default_clip_number(self) -> None:
+        session = _next_session_path(self.root, template="Vice_Clip_$n")
+        session.touch()
+        clip = _next_clip_path(self.root)
+        self.assertEqual(clip.name, "Vice_Clip_1_2.mp4")
+        clip.touch()
+        self.assertEqual(_next_clip_path(self.root).name, "Vice_Clip_2.mp4")
+
+    def test_default_reuse_replaces_stale_index_entry(self) -> None:
+        session = _next_session_path(self.root, template="Vice_Clip_$n")
+        session.touch()
+        session.unlink()
+        clip = _next_clip_path(self.root)
+        self.assertEqual(clip.name, "Vice_Clip_1.mp4")
+        clip.touch()
+        self.assertEqual(_next_clip_path(self.root).name, "Vice_Clip_2.mp4")
+
+    def test_unreadable_name_index_falls_back_without_replacing_it(self) -> None:
+        index = self.root / ".vice-recording-names.json"
+        index.write_text("invalid JSON")
         self.assertEqual(
-            _next_clip_path(self.root, template=template).name, "recording_3.mp4"
+            _next_session_path(self.root, template="session_$n").name,
+            "Vice_Session_1.mp4",
         )
+        self.assertEqual(index.read_text(), "invalid JSON")
+
+    def test_rename_and_delete_preserve_session_numbering(self) -> None:
+        from vice import recording_names
+
+        template = "recording_$n"
+        path = _next_session_path(self.root, template=template)
+        path.touch()
+        moved = self.root / "recording_10.mp4"
+        path.rename(moved)
+        recording_names.renamed(path, moved)
+        self.assertEqual(_next_clip_path(self.root, template=template).name, "recording_1.mp4")
+        self.assertEqual(_next_session_path(self.root, template=template).name, "recording_11.mp4")
+        moved.unlink()
+        recording_names.deleted(moved)
+        self.assertEqual(_next_session_path(self.root, template=template).name, "recording_1.mp4")
 
     def test_collision_keeps_existing_file(self) -> None:
         existing = _next_clip_path(self.root, template="recording")

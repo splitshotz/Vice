@@ -209,10 +209,12 @@ class OutputConfig:
     # Auto-file each clip into a per-game playlist when a known game is focused.
     # Independent of filename tagging; uses the same detection.
     auto_playlist_by_game: bool = True
-    # Override clip and session filenames. Supports $n, $date, $time and $game;
-    # empty keeps their respective Vice_Clip_N and Vice_Session_N defaults.
-    # e.g. "clip_$date_$time" -> clip_2026-07-19_1600.mp4
+    # Override clip filenames. Supports $n, $date, $time and $game;
+    # empty keeps Vice_Clip_N[_Game].
     clip_name_template: str = ""
+    # The same tokens, with independent numbering for session recordings.
+    # Empty keeps Vice_Session_N[_Game], even with a custom clip template.
+    session_name_template: str = ""
 
 
 @dataclass

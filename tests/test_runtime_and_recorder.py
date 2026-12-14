@@ -776,6 +776,7 @@ class ViceDaemonClipFlowTests(unittest.IsolatedAsyncioTestCase):
                         daemon = main_mod.ViceDaemon()
 
         # _wire_recorder must set both callbacks, not just on_clip_saved.
+        first._reserved_output_paths = {Path("/tmp/synthetic-uncertain-writer.mp4")}
         daemon._wire_recorder(first)
         self.assertEqual(first._cb, daemon._on_clip_saved)
         self.assertEqual(first.clip_tag_cb, daemon._clip_game_tag)
@@ -790,6 +791,7 @@ class ViceDaemonClipFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(daemon.recorder, second)
         self.assertEqual(second._cb, daemon._on_clip_saved)
         self.assertEqual(second.clip_tag_cb, daemon._clip_game_tag)
+        self.assertIs(second._reserved_output_paths, first._reserved_output_paths)
 
     async def _follow_mouse_daemon(self, samples: list) -> tuple:
         """Daemon with follow-the-pointer on and a scripted pointer sequence."""
@@ -1167,12 +1169,16 @@ class RecorderStabilizationTests(unittest.IsolatedAsyncioTestCase):
                     output=OutputConfig(
                         directory=str(out_dir),
                         clip_name_template="recording_$n",
+                        session_name_template="recording_$n",
                     ),
                     recording=RecordingConfig(clip_duration=30),
                 )
             )
             recorder._proc = mock.Mock(pid=1234, returncode=None)
-            session = out_dir / "recording_1.mp4"
+            session = recorder_mod._next_session_path(
+                out_dir, template=recorder.cfg.output.session_name_template,
+                reserved_paths=recorder._reserved_output_paths,
+            )
             replay = out_dir / "Replay_2026-06-10_12-00-00.mp4"
             recorder._session_path = session
             recorder._session_paths.add(session)
@@ -1185,6 +1191,7 @@ class RecorderStabilizationTests(unittest.IsolatedAsyncioTestCase):
                 session.write_bytes(b"session recording")
                 os.utime(session, (2000, 2000))
                 recorder._session_path = None
+                recorder._reserved_output_paths.discard(session)
 
             async def _trim(path: Path, _seconds: int) -> Path:
                 return path
@@ -1201,10 +1208,43 @@ class RecorderStabilizationTests(unittest.IsolatedAsyncioTestCase):
                                     saved = await recorder.save_clip()
 
             self.assertEqual(session.read_bytes(), b"session recording")
-            self.assertEqual(saved.name, "recording_2.mp4")
+            self.assertEqual(saved.name, "recording_1_2.mp4")
             self.assertEqual(saved.read_bytes(), b"replay recording")
             self.assertIn(session, recorder._session_paths)
             self.assertFalse(recorder._reserved_output_paths)
+
+    async def test_gsr_ignores_library_rename_during_replay_flush(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            recorder = GSRRecorder(Config(output=OutputConfig(directory=tmp)))
+            recorder._proc = mock.Mock(pid=1234, returncode=None)
+            saved_session = out / "session-before.mp4"
+            saved_session.write_bytes(b"existing session")
+            renamed = out / "session-after.mp4"
+            replay = out / "Replay_2026-06-10_12-00-00.mp4"
+            registered = {saved_session}
+            recorder.library_paths_cb = lambda: registered
+
+            def flush(*args):
+                replay.write_bytes(b"new replay")
+                os.utime(replay, (1000, 1000))
+                saved_session.rename(renamed)
+                os.utime(renamed, (2000, 2000))
+                registered.clear()
+                registered.add(renamed)
+
+            async def trim(path, seconds):
+                return path
+
+            with mock.patch("vice.recorder._recorder_pid", new=mock.AsyncMock(return_value=1234)), \
+                 mock.patch("vice.recorder._kill_recorder", side_effect=flush), \
+                 mock.patch("vice.recorder._wait_for_finalized_clip", new=mock.AsyncMock(return_value=True)), \
+                 mock.patch("vice.recorder._trim_to_last_n_seconds", side_effect=trim), \
+                 mock.patch("vice.recorder._apply_volume_mix", new=mock.AsyncMock()), \
+                 mock.patch("vice.recorder._apply_track_volumes", new=mock.AsyncMock()):
+                saved = await recorder.save_clip()
+            self.assertEqual(saved.read_bytes(), b"new replay")
+            self.assertEqual(renamed.read_bytes(), b"existing session")
 
     async def test_segment_timeout_stops_encoder_before_releasing_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -3747,7 +3787,7 @@ class ClipNameTemplateTests(unittest.TestCase):
             clip = _next_clip_path(
                 out, template="recording_$n", reserved_paths=reserved,
             )
-            self.assertEqual((session.name, clip.name), ("recording_1.mkv", "recording_2.mp4"))
+            self.assertEqual((session.name, clip.name), ("recording_1.mkv", "recording_1_2.mp4"))
 
             with mock.patch("vice.recorder.datetime") as clock:
                 clock.now.return_value = self.NOW
@@ -3789,6 +3829,33 @@ class ClipNameTemplateTests(unittest.TestCase):
 
             self.assertNotEqual(first, second)
             self.assertTrue(second.name.endswith("_2.mp4"))
+
+    def test_template_avoids_duplicate_library_stems_across_containers(self) -> None:
+        from vice.recorder import _next_session_path
+
+        for first, second in ((_next_clip_path, _next_session_path),
+                              (_next_session_path, _next_clip_path)):
+            for materialized in (False, True):
+                with self.subTest(first=first.__name__, materialized=materialized):
+                    with tempfile.TemporaryDirectory() as tmp:
+                        out = Path(tmp)
+                        reserved: set[Path] = set()
+                        original = first(
+                            out, ext="mkv", template="recording",
+                            reserved_paths=reserved,
+                        )
+                        self.assertEqual(original.name, "recording.mkv")
+                        if materialized:
+                            original.write_bytes(b"original recording")
+                            reserved.remove(original)
+                        allocated = second(
+                            out, ext="mp4", template="recording",
+                            reserved_paths=reserved,
+                        )
+                        self.assertEqual(allocated.name, "recording_2.mp4")
+                        self.assertNotEqual(allocated.stem, original.stem)
+                        if materialized:
+                            self.assertEqual(original.read_bytes(), b"original recording")
 
     def test_unusable_template_falls_back_to_default(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

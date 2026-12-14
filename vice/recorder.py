@@ -35,10 +35,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Callable, List, Optional
 
-from . import active_window
+from . import active_window, recording_names
 from .config import Config
 from .media import get_duration as _get_duration
-from .media import probe_media_detailed
+from .media import MediaScratch, communicate_with_timeout, probe_media_detailed
 from .runtime import host_argv, in_vice_flatpak, recover_wayland_display, resolve_path
 
 log = logging.getLogger("vice.recorder")
@@ -1754,6 +1754,7 @@ class Recorder(ABC):
         # Optional sync callback returning the focused game's name (or None);
         # used to tag clip filenames. Runs in a thread (it shells out).
         self.clip_tag_cb: Optional[Callable[[], Optional[str]]] = None
+        self.library_paths_cb: Optional[Callable[[], set[Path]]] = None
         # Display to capture instead of recording.display, set by the daemon
         # when follow-the-pointer capture is on. Applied at start(), so the
         # daemon restarts the recorder after changing it.
@@ -1855,7 +1856,7 @@ class Recorder(ABC):
         out_dir.mkdir(parents=True, exist_ok=True)
         out_path = _next_session_path(
             out_dir, _container(self.cfg.recording), tag,
-            template=self._clip_name_template(),
+            template=(getattr(self.cfg.output, "session_name_template", "") or "").strip(),
             reserved_paths=self._reserved_output_paths,
         )
         self._session_paths.add(out_path)
@@ -2092,7 +2093,19 @@ def _reserved_names_in(out_dir: Path, reserved_paths: Optional[set[Path]]) -> se
     """Names reserved by this recorder in the requested output directory."""
     if not reserved_paths:
         return set()
-    return {path.name for path in reserved_paths if path.parent == out_dir}
+    directory = os.path.realpath(out_dir)
+    return {path.name for path in reserved_paths
+            if os.path.realpath(path.parent) == directory}
+
+
+def video_name_available(path: Path, reserved_paths: Optional[set[Path]] = None) -> bool:
+    """A video stem is a library identity across all supported containers."""
+    reserved = _reserved_names_in(path.parent, reserved_paths)
+    for ext in {*VIDEO_EXTS, path.suffix.lstrip(".")}:
+        candidate = path.with_suffix(f".{ext}")
+        if candidate.name in reserved or candidate.exists() or candidate.is_symlink():
+            return False
+    return True
 
 
 def _next_numbered_path(
@@ -2201,9 +2214,65 @@ def _template_number_pattern(template: str) -> Optional[re.Pattern]:
     return re.compile("^[_-]*" + "".join(parts) + r"[_-]*\.(?:mp4|mkv)$")
 
 
+def _typed_number_names(
+    out_dir: Path, kind: recording_names.RecordingKind,
+    reserved_paths: Optional[set[Path]],
+) -> tuple[set[str], recording_names.NameIndex]:
+    names = _media_file_names(out_dir) | _reserved_names_in(out_dir, reserved_paths)
+    entries = recording_names.load_index(out_dir)
+    numbers = set()
+    for name in names:
+        owner, logical_name = recording_names.identify(name, entries)
+        if owner == kind:
+            numbers.add(logical_name)
+    return numbers, entries
+
+
+def _available_recording_path(
+    out_dir: Path, name: str, ext: str, reserved_paths: Optional[set[Path]],
+) -> Optional[Path]:
+    candidate = out_dir / f"{name}.{ext}"
+    if video_name_available(candidate, reserved_paths):
+        return candidate
+    for extra in range(2, 1000):
+        candidate = out_dir / f"{name}_{extra}.{ext}"
+        if video_name_available(candidate, reserved_paths):
+            return candidate
+    return None
+
+
+def _next_default_video_path(
+    out_dir: Path, stem: str, ext: str, tag: Optional[str],
+    kind: recording_names.RecordingKind, reserved_paths: Optional[set[Path]],
+) -> Path:
+    # Keep the default sequence independent even when a custom template
+    # deliberately produces names that look like the other kind's defaults.
+    try:
+        numbers, entries = _typed_number_names(out_dir, kind, reserved_paths)
+        pattern = re.compile(rf"^{stem}_(\d+)(?:_.+)?\.(?:mp4|mkv)$")
+        n = 1 + max((int(m.group(1)) for name in numbers
+                     if (m := pattern.match(name))), default=0)
+        name = f"{stem}_{n}" + (f"_{tag}" if tag else "")
+        candidate = _available_recording_path(out_dir, name, ext, reserved_paths)
+        if candidate is not None:
+            # Default names already encode their type and number. No index
+            # write is necessary unless a collision changed the filename.
+            logical = f"{name}.{ext}"
+            if candidate.name != logical or candidate.name in entries:
+                entries[candidate.name] = (kind, logical)
+                recording_names.save_index(out_dir, entries)
+            return candidate
+    except (OSError, ValueError) as exc:
+        log.warning("Could not use recording name index for default naming: %s", exc)
+    # An unavailable index must not prevent a recording. The original
+    # all-files sequence remains collision-safe, even without type metadata.
+    return _next_numbered_path(out_dir, stem, ext, tag, reserved_paths=reserved_paths)
+
+
 def _next_templated_path(
     out_dir: Path, template: str, ext: str, tag: Optional[str], now: datetime,
     reserved_paths: Optional[set[Path]] = None,
+    kind: Optional[recording_names.RecordingKind] = None,
 ) -> Optional[Path]:
     """Path for a user-defined recording name, or None if the template is unusable.
 
@@ -2214,17 +2283,24 @@ def _next_templated_path(
     if not template:
         return None
 
-    reserved_names = _reserved_names_in(out_dir, reserved_paths)
+    entries: recording_names.NameIndex = {}
+    if kind is not None:
+        try:
+            numbers, entries = _typed_number_names(out_dir, kind, reserved_paths)
+        except (OSError, ValueError) as exc:
+            log.warning("Could not read recording name index: %s", exc)
+            return None
+    else:
+        numbers = _media_file_names(out_dir) | _reserved_names_in(out_dir, reserved_paths)
+
     n = 1
     if "$n" in template:
         pattern = _template_number_pattern(template)
         if pattern is None:
             return None
         max_n = 0
-        names = {f.name for f in out_dir.glob("*")}
-        names.update(reserved_names)
-        for name in names:
-            m = pattern.match(name)
+        for number_name in numbers:
+            m = pattern.match(number_name)
             if m:
                 max_n = max(max_n, int(m.group(1)))
         n = max_n + 1
@@ -2233,14 +2309,17 @@ def _next_templated_path(
     if not name:
         return None
 
-    candidate = out_dir / f"{name}.{ext}"
-    if not candidate.exists() and candidate.name not in reserved_names:
-        return candidate
-    for extra in range(2, 1000):
-        candidate = out_dir / f"{name}_{extra}.{ext}"
-        if not candidate.exists() and candidate.name not in reserved_names:
-            return candidate
-    return None
+    candidate = _available_recording_path(out_dir, name, ext, reserved_paths)
+    if candidate is not None and kind is not None:
+        live = _media_file_names(out_dir) | _reserved_names_in(out_dir, reserved_paths)
+        entries = {name: entry for name, entry in entries.items() if name in live}
+        entries[candidate.name] = (kind, f"{name}.{ext}")
+        try:
+            recording_names.save_index(out_dir, entries)
+        except (OSError, ValueError) as exc:
+            log.warning("Could not persist recording name index: %s", exc)
+            return None
+    return candidate
 
 
 def _next_clip_path(
@@ -2254,7 +2333,8 @@ def _next_clip_path(
     template when set, otherwise Vice_Clip_N[_Game].<ext>."""
     if template:
         path = _next_templated_path(
-            out_dir, template, ext, tag, datetime.now(), reserved_paths=reserved_paths,
+            out_dir, template, ext, tag, datetime.now(),
+            reserved_paths=reserved_paths, kind="clip",
         )
         if path is not None:
             if reserved_paths is not None:
@@ -2264,8 +2344,8 @@ def _next_clip_path(
             "Clip name template %r produced no usable filename, using default naming",
             template,
         )
-    path = _next_numbered_path(
-        out_dir, "Vice_Clip", ext, tag, reserved_paths=reserved_paths,
+    path = _next_default_video_path(
+        out_dir, "Vice_Clip", ext, tag, "clip", reserved_paths,
     )
     if reserved_paths is not None:
         reserved_paths.add(path)
@@ -2276,11 +2356,12 @@ def _next_session_path(
     out_dir: Path, ext: str = "mp4", tag: Optional[str] = None,
     template: str = "", reserved_paths: Optional[set[Path]] = None,
 ) -> Path:
-    """Use the shared filename template, or Vice_Session_N[_Game].<ext>."""
+    """Use the session filename template, or Vice_Session_N[_Game].<ext>."""
     tag = filename_tag(tag)
     if template:
         path = _next_templated_path(
-            out_dir, template, ext, tag, datetime.now(), reserved_paths=reserved_paths,
+            out_dir, template, ext, tag, datetime.now(),
+            reserved_paths=reserved_paths, kind="session",
         )
         if path is not None:
             if reserved_paths is not None:
@@ -2290,8 +2371,8 @@ def _next_session_path(
             "Session name template %r produced no usable filename, using default naming",
             template,
         )
-    path = _next_numbered_path(
-        out_dir, "Vice_Session", ext, tag, reserved_paths=reserved_paths,
+    path = _next_default_video_path(
+        out_dir, "Vice_Session", ext, tag, "session", reserved_paths,
     )
     if reserved_paths is not None:
         reserved_paths.add(path)
@@ -2371,71 +2452,71 @@ async def _trim_to_last_n_seconds(path: Path, seconds: int) -> Path:
 
     start = total - seconds
     ext = path.suffix.lstrip(".") or "mp4"
-    tmp = path.with_suffix(f".trim.{ext}")
-    faststart = ["-movflags", "+faststart"] if ext == "mp4" else []
+    with MediaScratch(path.parent, f".{ext}") as tmp:
+        faststart = ["-movflags", "+faststart"] if ext == "mp4" else []
 
-    def _copy_trim_cmd() -> list[str]:
-        return [
-            "ffmpeg", "-hide_banner", "-loglevel", "error",
-            "-ss", str(start), "-i", str(path),
-            "-t", str(seconds),
-            *KEEP_ALL_STREAMS,
-            "-c", "copy",
-            "-avoid_negative_ts", "make_zero",
-            *faststart,
-            "-y", str(tmp),
-        ]
+        def _copy_trim_cmd() -> list[str]:
+            return [
+                "ffmpeg", "-hide_banner", "-loglevel", "error",
+                "-ss", str(start), "-i", str(path),
+                "-t", str(seconds),
+                *KEEP_ALL_STREAMS,
+                "-c", "copy",
+                "-avoid_negative_ts", "make_zero",
+                *faststart,
+                "-y", str(tmp),
+            ]
 
-    def _reencode_trim_cmd() -> list[str]:
-        return [
-            "ffmpeg", "-hide_banner", "-loglevel", "error",
-            "-ss", str(start), "-i", str(path),
-            "-t", str(seconds),
-            *KEEP_ALL_STREAMS,
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-            "-c:a", "aac", "-b:a", "128k",
-            *faststart,
-            "-y", str(tmp),
-        ]
+        def _reencode_trim_cmd() -> list[str]:
+            return [
+                "ffmpeg", "-hide_banner", "-loglevel", "error",
+                "-ss", str(start), "-i", str(path),
+                "-t", str(seconds),
+                *KEEP_ALL_STREAMS,
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-c:a", "aac", "-b:a", "128k",
+                *faststart,
+                "-y", str(tmp),
+            ]
 
-    async def _run_trim(cmd: list[str], timeout: int) -> tuple[bool, str]:
-        try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            _, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-            err = stderr.decode() if stderr else ""
-            return proc.returncode == 0, err
-        except asyncio.TimeoutError:
-            return False, "trim command timed out"
+        async def _run_trim(cmd: list[str], timeout: int) -> tuple[bool, str]:
+            try:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdout=asyncio.subprocess.DEVNULL,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                _, stderr = await communicate_with_timeout(proc, timeout=timeout)
+                err = stderr.decode() if stderr else ""
+                return proc.returncode == 0, err
+            except asyncio.TimeoutError:
+                return False, "trim command timed out"
 
-    # ffmpeg exiting cleanly is not proof the trim worked. A file whose frames
-    # all share one timestamp trims "successfully" to a single frame, and this
-    # replaces the recording in place, so the result has to be checked first
-    # (#154). Half the expected length is well clear of keyframe rounding.
-    async def _trim_problem() -> Optional[str]:
-        if not tmp.exists():
-            return "it wrote no file"
-        got = await _get_duration(tmp)
-        if got < seconds / 2:
-            return f"the result is {got:.2f}s long instead of {seconds}s"
-        return None
+        # ffmpeg exiting cleanly is not proof the trim worked. A file whose frames
+        # all share one timestamp trims "successfully" to a single frame, and this
+        # replaces the recording in place, so the result has to be checked first
+        # (#154). Half the expected length is well clear of keyframe rounding.
+        async def _trim_problem() -> Optional[str]:
+            if not tmp.exists():
+                return "it wrote no file"
+            got = await _get_duration(tmp)
+            if got < seconds / 2:
+                return f"the result is {got:.2f}s long instead of {seconds}s"
+            return None
 
-    ok, err = await _run_trim(_copy_trim_cmd(), 60)
-    problem = await _trim_problem() if ok else err
-    if problem:
-        log.warning("ffmpeg copy trim failed, retrying with re-encode: %s", problem)
-        ok, err = await _run_trim(_reencode_trim_cmd(), 120)
+        ok, err = await _run_trim(_copy_trim_cmd(), 60)
         problem = await _trim_problem() if ok else err
         if problem:
-            log.error("Could not trim %s, keeping the whole clip: %s", path.name, problem)
-            tmp.unlink(missing_ok=True)
-            return path
+            log.warning("ffmpeg copy trim failed, retrying with re-encode: %s", problem)
+            ok, err = await _run_trim(_reencode_trim_cmd(), 120)
+            problem = await _trim_problem() if ok else err
+            if problem:
+                log.error("Could not trim %s, keeping the whole clip: %s", path.name, problem)
+                tmp.unlink(missing_ok=True)
+                return path
 
-    tmp.replace(path)
-    return path
+        tmp.replace(path)
+        return path
 
 
 async def _wait_for_finalized_clip(
@@ -2500,33 +2581,33 @@ _WATERMARK = (
 async def _apply_watermark(path: Path) -> None:
     """Burn the Vice watermark into *path* in-place (re-encodes with libx264)."""
     ext = path.suffix.lstrip(".") or "mp4"
-    tmp = path.with_suffix(f".wm.{ext}")
-    cmd = [
-        "ffmpeg", "-hide_banner", "-loglevel", "error",
-        "-i", str(path),
-        "-vf", _WATERMARK,
-        *KEEP_ALL_AUDIO,
-        "-c:v", "libx264", "-crf", "23", "-preset", "fast",
-        "-c:a", "copy",
-        *(["-movflags", "+faststart"] if ext == "mp4" else []),
-        "-y", str(tmp),
-    ]
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
-        if proc.returncode != 0:
-            log.warning("watermark encode failed: %s", stderr.decode())
+    with MediaScratch(path.parent, f".{ext}") as tmp:
+        cmd = [
+            "ffmpeg", "-hide_banner", "-loglevel", "error",
+            "-i", str(path),
+            "-vf", _WATERMARK,
+            *KEEP_ALL_AUDIO,
+            "-c:v", "libx264", "-crf", "23", "-preset", "fast",
+            "-c:a", "copy",
+            *(["-movflags", "+faststart"] if ext == "mp4" else []),
+            "-y", str(tmp),
+        ]
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, stderr = await communicate_with_timeout(proc, timeout=120)
+            if proc.returncode != 0:
+                log.warning("watermark encode failed: %s", stderr.decode())
+                tmp.unlink(missing_ok=True)
+                return
+        except asyncio.TimeoutError:
+            log.warning("watermark encode timed out")
             tmp.unlink(missing_ok=True)
             return
-    except asyncio.TimeoutError:
-        log.warning("watermark encode timed out")
-        tmp.unlink(missing_ok=True)
-        return
-    tmp.replace(path)
+        tmp.replace(path)
 
 
 async def _count_audio_streams(path: Path) -> int:
@@ -2605,24 +2686,24 @@ async def _apply_volume_mix(path: Path, rc) -> None:
             dv = mv
 
     ext = path.suffix.lstrip(".") or "mp4"
-    tmp = path.with_suffix(f".mix.{ext}")
-    cmd = _volume_mix_cmd(path, tmp, streams, dv, mv, mic_mono)
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
-        if proc.returncode != 0:
-            log.warning("audio pass failed, keeping clip as recorded: %s", stderr.decode())
+    with MediaScratch(path.parent, f".{ext}") as tmp:
+        cmd = _volume_mix_cmd(path, tmp, streams, dv, mv, mic_mono)
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, stderr = await communicate_with_timeout(proc, timeout=120)
+            if proc.returncode != 0:
+                log.warning("audio pass failed, keeping clip as recorded: %s", stderr.decode())
+                tmp.unlink(missing_ok=True)
+                return
+        except asyncio.TimeoutError:
+            log.warning("audio pass timed out, keeping clip as recorded")
             tmp.unlink(missing_ok=True)
             return
-    except asyncio.TimeoutError:
-        log.warning("audio pass timed out, keeping clip as recorded")
-        tmp.unlink(missing_ok=True)
-        return
-    tmp.replace(path)
+        tmp.replace(path)
 
 
 def _track_volumes(rc, layout: list[str], mixed: bool) -> list[float]:
@@ -2746,25 +2827,25 @@ async def _apply_track_volumes(path: Path, rc) -> None:
                  "the settings describe %d", path.name, len(codecs), len(layout))
         return
     ext = path.suffix.lstrip(".") or "mp4"
-    tmp = path.with_suffix(f".levels.{ext}")
-    cmd = _track_volume_cmd(path, tmp, layout, mixed, volumes, codecs)
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE,
-        )
-        _, stderr = await asyncio.wait_for(proc.communicate(), timeout=120)
-    except asyncio.TimeoutError:
-        log.warning("Track volume pass timed out, keeping %s as recorded", path.name)
-        tmp.unlink(missing_ok=True)
-        return
-    if proc.returncode != 0:
-        log.warning("Track volume pass failed, keeping %s as recorded: %s",
-                    path.name, stderr.decode(errors="replace").strip()[:300])
-        tmp.unlink(missing_ok=True)
-        return
-    tmp.replace(path)
+    with MediaScratch(path.parent, f".{ext}") as tmp:
+        cmd = _track_volume_cmd(path, tmp, layout, mixed, volumes, codecs)
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _, stderr = await communicate_with_timeout(proc, timeout=120)
+        except asyncio.TimeoutError:
+            log.warning("Track volume pass timed out, keeping %s as recorded", path.name)
+            tmp.unlink(missing_ok=True)
+            return
+        if proc.returncode != 0:
+            log.warning("Track volume pass failed, keeping %s as recorded: %s",
+                        path.name, stderr.decode(errors="replace").strip()[:300])
+            tmp.unlink(missing_ok=True)
+            return
+        tmp.replace(path)
 
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -3029,6 +3110,8 @@ class GSRRecorder(Recorder):
                 if path.exists() or path in self._reserved_output_paths
             }
             excluded_names = _reserved_names_in(self._out_dir, self._reserved_output_paths)
+            if self.library_paths_cb is not None:
+                excluded_names.update(_reserved_names_in(self._out_dir, self.library_paths_cb()))
             excluded_names.update(
                 path.name for path in self._session_paths if path.parent == self._out_dir
             )

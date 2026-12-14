@@ -68,6 +68,7 @@ export interface Draft {
   tagWithGame: boolean;
   autoPlaylist: boolean;
   clipNameTemplate: string;
+  sessionNameTemplate: string;
 
   port: number;
   cloudflareTunnel: boolean;
@@ -196,6 +197,7 @@ export function draftFromConfig(config: Config): Draft {
     tagWithGame: o.tag_clips_with_game !== false,
     autoPlaylist: o.auto_playlist_by_game !== false,
     clipNameTemplate: str(o.clip_name_template, ''),
+    sessionNameTemplate: str(o.session_name_template, ''),
 
     port: num(s.port, 8765),
     cloudflareTunnel: s.cloudflare_tunnel !== false,
@@ -288,6 +290,7 @@ export function patchFromDraft(draft: Draft): Record<string, Record<string, unkn
       tag_clips_with_game: draft.tagWithGame,
       auto_playlist_by_game: draft.autoPlaylist,
       clip_name_template: draft.clipNameTemplate.trim(),
+      session_name_template: draft.sessionNameTemplate.trim(),
     },
     sharing: {
       port: Number(draft.port),

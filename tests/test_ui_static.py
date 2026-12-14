@@ -399,6 +399,7 @@ class SettingsCoverageTests(unittest.TestCase):
             "tag_clips_with_game",
             "auto_playlist_by_game",
             "clip_name_template",
+            "session_name_template",
             "image_directory",
             "cloudflare_tunnel",
             "check_on_start",

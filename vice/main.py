@@ -288,6 +288,7 @@ class ViceDaemon:
         if self.cfg.sharing.enabled:
             self.share = ShareServer(self.cfg)
             self.share.trigger_clip_cb = self._handle_clip_hotkey
+            self.share.reserved_output_paths_cb = lambda: self.recorder._reserved_output_paths
             self.share.check_update_cb = lambda: self.run_update_check(force=True)
             self.share.get_status_cb   = self._get_status
             self.share.apply_config_cb = self._apply_live_config
@@ -747,6 +748,7 @@ class ViceDaemon:
         # Tag clip filenames with the focused game (curated list, same
         # detection as Discord Rich Presence); also feeds the auto playlists.
         recorder.clip_tag_cb = self._clip_game_tag
+        recorder.library_paths_cb = lambda: self.share.recording_paths() if self.share else set()
         recorder.display_override = self._display_override
         recorder.window_override = self._window_capture_id
 
@@ -766,6 +768,9 @@ class ViceDaemon:
         old_cfg = copy.deepcopy(self.cfg)
 
         new_recorder = create_recorder(self.cfg)
+        # Preserve unresolved writer reservations across backend replacement.
+        # ShareServer's export cleanup also retains this same set.
+        new_recorder._reserved_output_paths = getattr(old_recorder, "_reserved_output_paths", set())
         self._wire_recorder(new_recorder)
 
         await old_recorder.stop()
