@@ -184,6 +184,12 @@ and other names count as clips. An old custom clip named
 `Vice_Session_10.mp4`, for example, will count as a session. External renames
 or loss of the index can also change numbering. Colliding names receive a
 suffix rather than reusing an occupied filename.
+If the index is damaged, Vice preserves its original bytes in a hidden
+`.vice-recording-names-corrupt-*.json` backup and recovers any valid entries.
+Missing identities still use the legacy rule above. If the index cannot be
+read safely or recovery cannot be saved, recordings use default names until
+the metadata is accessible again. Pending exports remain excluded from
+numbering, but still reserve their filenames.
 
 ## Why Vice?
 

@@ -800,14 +800,128 @@ class SessionNameTemplateTests(unittest.TestCase):
         clip.touch()
         self.assertEqual(_next_clip_path(self.root).name, "Vice_Clip_2.mp4")
 
-    def test_unreadable_name_index_falls_back_without_replacing_it(self) -> None:
+    def test_corrupt_index_recovers_custom_names_and_preserves_original_bytes(self) -> None:
+        from vice import recording_names
+
+        index = self.root / ".vice-recording-names.json"
+        for damaged in (b"invalid JSON", b"\xff", b"[]"):
+            with self.subTest(damaged=damaged), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                index = root / index.name
+                index.write_bytes(damaged)
+                old = root / "Vice_Session_4.mp4"
+                old.write_bytes(b"original")
+                session = _next_session_path(root, "mkv", template="Vice_Session_$n")
+                self.assertEqual(session.name, "Vice_Session_5.mkv")
+                session.write_bytes(b"session")
+                self.assertEqual(recording_names.load_index(root)[session.name],
+                                 ("session", session.name))
+                self.assertEqual(_next_session_path(root, template="Vice_Session_$n").name,
+                                 "Vice_Session_6.mp4")
+                custom = _next_session_path(root, template="custom_$n")
+                self.assertEqual(custom.name, "custom_1.mp4")
+                custom.touch()
+                self.assertEqual(_next_session_path(root, template="custom_$n").name,
+                                 "custom_2.mp4")
+                self.assertEqual(old.read_bytes(), b"original")
+                backups = list(root.glob(".vice-recording-names-corrupt-*.json"))
+                self.assertEqual(len(backups), 1)
+                self.assertEqual(backups[0].read_bytes(), damaged)
+
+    def test_recovery_retains_valid_entries_without_guessing_unknown_types(self) -> None:
+        from vice import recording_names
+
+        index = self.root / ".vice-recording-names.json"
+        damaged = json.dumps({
+            "recording_5_2.mkv": ["session", "recording_5.mkv"],
+            "recording_8.mp4": ["clip", "recording_8.mp4"],
+            "bad.mp4": ["unknown", "bad.mp4"],
+            "escape.mp4": ["session", "../outside.mp4"],
+        }).encode()
+        index.write_bytes(damaged)
+        for name in ("recording_5_2.mkv", "recording_8.mp4", "recording_3.mp4", "bad.mp4"):
+            (self.root / name).write_bytes(b"original")
+        session = _next_session_path(self.root, template="recording_$n")
+        self.assertEqual(session.name, "recording_6.mp4")
+        session.touch()
+        self.assertEqual(_next_clip_path(self.root, template="recording_$n").name,
+                         "recording_9.mp4")
+        entries = recording_names.load_index(self.root)
+        self.assertEqual(entries["recording_5_2.mkv"], ("session", "recording_5.mkv"))
+        self.assertNotIn("recording_3.mp4", entries)
+        self.assertNotIn("bad.mp4", entries)
+        self.assertNotIn("escape.mp4", entries)
+        backups = list(self.root.glob(".vice-recording-names-corrupt-*.json"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), damaged)
+        self.assertEqual((self.root / "recording_5_2.mkv").read_bytes(), b"original")
+
+    def test_recovery_failure_keeps_index_and_excludes_pending_exports(self) -> None:
+        from vice.recorder import OutputReservations
+
         index = self.root / ".vice-recording-names.json"
         index.write_text("invalid JSON")
-        self.assertEqual(
-            _next_session_path(self.root, template="session_$n").name,
-            "Vice_Session_1.mp4",
-        )
+        reserved = OutputReservations()
+        reserved.reserve_export(self.root / "Vice_Session_99.mp4")
+        reserved.reserve_export(self.root / "Vice_Session_1.mkv")
+        with mock.patch("vice.recording_names.save_index", side_effect=PermissionError("read only")):
+            session = _next_session_path(self.root, template="session_$n", reserved_paths=reserved)
+        self.assertEqual(session.name, "Vice_Session_2.mp4")
         self.assertEqual(index.read_text(), "invalid JSON")
+        self.assertIn(session, reserved)
+        backups = list(self.root.glob(".vice-recording-names-corrupt-*.json"))
+        self.assertTrue(backups)
+        self.assertTrue(all(backup.read_text() == "invalid JSON" for backup in backups))
+
+    def test_index_backup_failure_prevents_replacement(self) -> None:
+        index = self.root / ".vice-recording-names.json"
+        index.write_bytes(b"damaged")
+        with mock.patch("vice.recording_names._preserve_damaged_index",
+                        side_effect=PermissionError("backup unavailable")), \
+             mock.patch("vice.recording_names.save_index") as save:
+            self.assertEqual(_next_clip_path(self.root, template="custom_$n").name,
+                             "Vice_Clip_1.mp4")
+            save.assert_not_called()
+        self.assertEqual(index.read_bytes(), b"damaged")
+
+    def test_index_recovery_preserves_rename_and_copy_identity(self) -> None:
+        from vice import recording_names
+
+        original = self.root / "custom_3.mp4"
+        original.write_bytes(b"original")
+        index = self.root / ".vice-recording-names.json"
+        index.write_text(json.dumps({
+            original.name: ["session", original.name],
+            "bad.mp4": ["unknown", "bad.mp4"],
+        }))
+        moved = self.root / "custom_7.mp4"
+        original.rename(moved)
+        recording_names.renamed(original, moved)
+        copy = self.root / "Vice_Session_8.mp4"
+        copy.write_bytes(b"copy")
+        recording_names.copied_clip(copy)
+        self.assertEqual(recording_names.load_index(self.root), {
+            moved.name: ("session", moved.name),
+            copy.name: ("clip", copy.name),
+        })
+        self.assertEqual(_next_session_path(self.root, template="custom_$n").name,
+                         "custom_8.mp4")
+        self.assertEqual(_next_session_path(self.root).name, "Vice_Session_1.mp4")
+        moved.unlink()
+        recording_names.deleted(moved)
+        self.assertNotIn(moved.name, recording_names.load_index(self.root))
+
+    def test_index_symlink_is_not_followed_or_replaced(self) -> None:
+        with tempfile.TemporaryDirectory() as outside:
+            target = Path(outside) / "metadata.json"
+            target.write_text("invalid JSON")
+            index = self.root / ".vice-recording-names.json"
+            index.symlink_to(target)
+            self.assertEqual(_next_session_path(self.root, template="session_$n").name,
+                             "Vice_Session_1.mp4")
+            self.assertTrue(index.is_symlink())
+            self.assertEqual(target.read_text(), "invalid JSON")
+            self.assertEqual(list(self.root.glob(".vice-recording-names-corrupt-*.json")), [])
 
     def test_rename_and_delete_preserve_session_numbering(self) -> None:
         from vice import recording_names

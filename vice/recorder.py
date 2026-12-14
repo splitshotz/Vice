@@ -2240,15 +2240,22 @@ def _template_number_pattern(template: str) -> Optional[re.Pattern]:
     return re.compile("^[_-]*" + "".join(parts) + r"[_-]*\.(?:mp4|mkv)$")
 
 
-def _typed_number_names(
-    out_dir: Path, kind: recording_names.RecordingKind,
-    reserved_paths: Optional[set[Path]],
-) -> tuple[set[str], recording_names.NameIndex]:
+def _recording_number_names(
+    out_dir: Path, reserved_paths: Optional[set[Path]],
+) -> set[str]:
     names = _media_file_names(out_dir) | _reserved_names_in(out_dir, reserved_paths)
     if isinstance(reserved_paths, OutputReservations):
         # An export may already have published its file but not completed its
         # registration. Count it only once the export has released its path.
         names.difference_update(_reserved_names_in(out_dir, reserved_paths.pending_exports))
+    return names
+
+
+def _typed_number_names(
+    out_dir: Path, kind: recording_names.RecordingKind,
+    reserved_paths: Optional[set[Path]],
+) -> tuple[set[str], recording_names.NameIndex]:
+    names = _recording_number_names(out_dir, reserved_paths)
     entries = recording_names.load_index(out_dir)
     numbers = set()
     for name in names:
@@ -2277,9 +2284,9 @@ def _next_default_video_path(
 ) -> Path:
     # Keep the default sequence independent even when a custom template
     # deliberately produces names that look like the other kind's defaults.
+    pattern = re.compile(rf"^{stem}_(\d+)(?:_.+)?\.(?:mp4|mkv)$")
     try:
         numbers, entries = _typed_number_names(out_dir, kind, reserved_paths)
-        pattern = re.compile(rf"^{stem}_(\d+)(?:_.+)?\.(?:mp4|mkv)$")
         n = 1 + max((int(m.group(1)) for name in numbers
                      if (m := pattern.match(name))), default=0)
         name = f"{stem}_{n}" + (f"_{tag}" if tag else "")
@@ -2294,9 +2301,18 @@ def _next_default_video_path(
             return candidate
     except (OSError, ValueError) as exc:
         log.warning("Could not use recording name index for default naming: %s", exc)
-    # An unavailable index must not prevent a recording. The original
-    # all-files sequence remains collision-safe, even without type metadata.
-    return _next_numbered_path(out_dir, stem, ext, tag, reserved_paths=reserved_paths)
+    # An unavailable index must not prevent a recording. Use the legacy
+    # filename sequence, but keep pending exports out of the count and
+    # check every candidate against all reservations and containers.
+    names = _recording_number_names(out_dir, reserved_paths)
+    n = 1 + max((int(m.group(1)) for name in names
+                 if (m := pattern.match(name))), default=0)
+    suffix = f"_{tag}" if tag else ""
+    while True:
+        candidate = out_dir / f"{stem}_{n}{suffix}.{ext}"
+        if video_name_available(candidate, reserved_paths):
+            return candidate
+        n += 1
 
 
 def _next_templated_path(
