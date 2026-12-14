@@ -54,7 +54,7 @@ from .overlay_host import KeyOverlayHost
 from .platform_info import detect_platform
 from . import gsr_install
 from .voice import VoiceListener, get_model_path, is_vosk_available
-from .recorder import (GSR_WINDOW_CAPTURE_WAYLAND_ERROR, GSRRecorder, capture_screenshot,
+from .recorder import (GSR_WINDOW_CAPTURE_WAYLAND_ERROR, GSRRecorder, OutputReservations, capture_screenshot,
                        create_recorder, filename_tag, gsr_flatpak_installed, gsr_source,
                        refresh_gsr_probes,
                        gsr_window_capture_supported, reap_orphaned_captures)
@@ -288,6 +288,7 @@ class ViceDaemon:
         if self.cfg.sharing.enabled:
             self.share = ShareServer(self.cfg)
             self.share.trigger_clip_cb = self._handle_clip_hotkey
+            self.share.reserved_output_paths_cb = lambda: self.recorder._reserved_output_paths
             self.share.check_update_cb = lambda: self.run_update_check(force=True)
             self.share.get_status_cb   = self._get_status
             self.share.apply_config_cb = self._apply_live_config
@@ -512,7 +513,7 @@ class ViceDaemon:
         if self.share:
             # Session clips are added to the share server inside _stop_session;
             # only add here for regular replay-buffer clips (not sessions).
-            if not path.name.startswith("Vice_Session_"):
+            if path != getattr(self, "_session_path", None):
                 url = self.share.add_clip(path, game=self._last_clip_game)
                 self._last_clip_game = None
                 click.echo(f"[Vice] Share URL:  {url}\n")
@@ -747,6 +748,7 @@ class ViceDaemon:
         # Tag clip filenames with the focused game (curated list, same
         # detection as Discord Rich Presence); also feeds the auto playlists.
         recorder.clip_tag_cb = self._clip_game_tag
+        recorder.library_paths_cb = lambda: self.share.recording_paths() if self.share else set()
         recorder.display_override = self._display_override
         recorder.window_override = self._window_capture_id
 
@@ -766,6 +768,9 @@ class ViceDaemon:
         old_cfg = copy.deepcopy(self.cfg)
 
         new_recorder = create_recorder(self.cfg)
+        # Preserve unresolved writer reservations across backend replacement.
+        # ShareServer's export cleanup also retains this same set.
+        new_recorder._reserved_output_paths = getattr(old_recorder, "_reserved_output_paths", OutputReservations())
         self._wire_recorder(new_recorder)
 
         await old_recorder.stop()

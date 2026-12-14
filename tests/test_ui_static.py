@@ -377,6 +377,14 @@ class SettingsCoverageTests(unittest.TestCase):
         self.assertIn("value={draft.gsrArgs}", recording)
         self.assertIn("checked={draft.checkForUpdates}", appearance)
 
+    def test_session_filename_is_below_clip_filename_in_storage(self) -> None:
+        storage = self.settings.split('id="storage"', 1)[1].split("</Card>", 1)[0]
+        filenames = storage.split("title={t('preferences.filename')}", 1)[1].split("</Fold>", 1)[0]
+        self.assertLess(filenames.index("value={draft.clipNameTemplate}"),
+                        filenames.index("value={draft.sessionNameTemplate}"))
+        self.assertIn("note={sessionNameNote(draft)}", filenames)
+        self.assertIn("draft.sessionNameTemplate.trim()", filenames)
+
     def test_every_config_key_the_daemon_reads_is_written(self) -> None:
         for key in (
             "buffer_duration",
@@ -406,6 +414,7 @@ class SettingsCoverageTests(unittest.TestCase):
             "tag_clips_with_game",
             "auto_playlist_by_game",
             "clip_name_template",
+            "session_name_template",
             "image_directory",
             "cloudflare_tunnel",
             "check_on_start",

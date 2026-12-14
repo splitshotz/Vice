@@ -1019,7 +1019,7 @@ export function Settings() {
             </div>
             <Fold
               title={t('preferences.filename')}
-              value={draft.clipNameTemplate ? t('preferences.saved') : t('preferences.standard')}
+              value={draft.clipNameTemplate.trim() || draft.sessionNameTemplate.trim() ? t('preferences.saved') : t('preferences.standard')}
             >
               <Row
                 label={t('settings.clipFilename')}
@@ -1042,6 +1042,29 @@ export function Settings() {
                   value={draft.clipNameTemplate}
                   placeholder="clip_$date_$time"
                   onChange={(clipNameTemplate) => update({clipNameTemplate})}
+                />
+              </Row>
+              <Row
+                label={t('settings.sessionFilename')}
+                note={sessionNameNote(draft)}
+                help={
+                  <>
+                    {tNode('settings.sessionFilenameHelp', {
+                      n: <code>$n</code>,
+                      date: <code>$date</code>,
+                      time: <code>$time</code>,
+                      game: <code>$game</code>,
+                    })}
+                  </>
+                }
+              >
+                <TextField
+                  label={t('settings.sessionFilename')}
+                  wide
+                  mono
+                  value={draft.sessionNameTemplate}
+                  placeholder="session_$date_$time"
+                  onChange={(sessionNameTemplate) => update({sessionNameTemplate})}
                 />
               </Row>
             </Fold>
@@ -1725,6 +1748,15 @@ function clipNameNote(draft: Draft): RowNote | null {
   return name
     ? {text: t('settings.clipFilenameNext', {name}), tone: 'accent'}
     : {text: t('settings.clipFilenameEmpty'), tone: 'warning'};
+}
+
+function sessionNameNote(draft: Draft): RowNote | null {
+  const template = draft.sessionNameTemplate.trim();
+  if (!template) return null;
+  const name = renderClipName(template, 4, 'Overwatch-2', new Date());
+  return name
+    ? {text: t('settings.sessionFilenameNext', {name}), tone: 'accent'}
+    : {text: t('settings.sessionFilenameEmpty'), tone: 'warning'};
 }
 
 /** Why the overlay is not on screen, when it should be. */

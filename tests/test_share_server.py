@@ -544,6 +544,56 @@ class PlaylistApiTests(unittest.IsolatedAsyncioTestCase):
             clips = (await resp.json())["clips"]
         return {c["slug"]: c for c in clips}[slug]
 
+    async def test_rename_rejects_reserved_and_cross_container_names(self) -> None:
+        from vice.recorder import GSRRecorder, _next_session_path
+
+        recorder = GSRRecorder(self.server.cfg)
+        self.server.reserved_output_paths_cb = lambda: recorder._reserved_output_paths
+        reserved = _next_session_path(
+            self.output_dir, ext="mkv", template="session",
+            reserved_paths=recorder._reserved_output_paths,
+        )
+        existing = self.output_dir / "other.mkv"
+        existing.write_bytes(b"other recording")
+        self.server.add_clip(existing)
+        original = self.plain_path.read_bytes()
+        for name in (reserved.stem, existing.stem):
+            async with self.client.post(
+                f"{self.base}/api/clips/Vice_Clip_2/rename",
+                json={"name": name},
+            ) as resp:
+                self.assertFalse((await resp.json())["ok"])
+            self.assertEqual(self.plain_path.read_bytes(), original)
+            self.assertFalse((self.output_dir / f"{name}.mp4").exists())
+        self.assertEqual(existing.read_bytes(), b"other recording")
+        self.assertIn(reserved, recorder._reserved_output_paths)
+        async with self.client.post(
+            f"{self.base}/api/clips/Vice_Clip_2/rename",
+            json={"name": "safe-rename"},
+        ) as resp:
+            self.assertTrue((await resp.json())["ok"])
+        self.assertEqual((self.output_dir / "safe-rename.mp4").read_bytes(), original)
+
+    async def test_rename_and_delete_update_recording_kind(self) -> None:
+        from vice.recorder import _next_clip_path, _next_session_path
+
+        session = _next_session_path(self.output_dir, template="recording_$n")
+        session.write_bytes(b"session")
+        self.server.add_clip(session, session=True)
+        async with self.client.post(
+            f"{self.base}/api/clips/{session.stem}/rename",
+            json={"name": "recording_10"},
+        ) as resp:
+            self.assertTrue((await resp.json())["ok"])
+        self.assertEqual(_next_clip_path(self.output_dir, template="recording_$n").name,
+                         "recording_1.mp4")
+        self.assertEqual(_next_session_path(self.output_dir, template="recording_$n").name,
+                         "recording_11.mp4")
+        async with self.client.delete(f"{self.base}/api/clips/recording_10") as resp:
+            self.assertTrue((await resp.json())["ok"])
+        self.assertEqual(_next_session_path(self.output_dir, template="recording_$n").name,
+                         "recording_1.mp4")
+
     async def test_rename_normalises_spaces_and_apostrophes(self) -> None:
         """#138: these used to be rejected outright, or land on disk and break
         every link and button on the card."""
@@ -1722,7 +1772,9 @@ class TrimEncoderTests(unittest.IsolatedAsyncioTestCase):
                  "-c:v", "libx264", "-preset", "ultrafast", "-g", "30",
                  "-pix_fmt", "yuv420p", "-y", str(src)], check=True,
             )
-            (root / "Session-trim.mp4").write_bytes(b"taken")
+            (root / "Session-trim.mkv").write_bytes(b"taken")
+            neighbor = root / "Session.trimming.mp4"
+            neighbor.write_bytes(b"another recording")
             before = hashlib.sha256(src.read_bytes()).hexdigest()
             cfg = Config()
             cfg.output.directory = str(root)
@@ -1730,6 +1782,8 @@ class TrimEncoderTests(unittest.IsolatedAsyncioTestCase):
             with mock.patch.object(share_mod, "CLIP_GAMES_PATH", root / "clip_games.json"):
                 server = ShareServer(cfg)
                 server.add_clip(src, game="Overwatch 2", session=True)
+            reserved = root / "Session-trim-2.mkv"
+            server._reserved_recordings().add(reserved)
 
             req = mock.MagicMock()
             req.match_info = {"slug": "Session"}
@@ -1741,9 +1795,10 @@ class TrimEncoderTests(unittest.IsolatedAsyncioTestCase):
 
             body = json.loads(resp.text)
             self.assertTrue(body["ok"], resp.text)
-            self.assertEqual(body["slug"], "Session-trim-2")
+            self.assertEqual(body["slug"], "Session-trim-3")
             self.assertEqual(hashlib.sha256(src.read_bytes()).hexdigest(), before)
-            copy = root / "Session-trim-2.mp4"
+            self.assertEqual(neighbor.read_bytes(), b"another recording")
+            copy = root / "Session-trim-3.mp4"
             self.assertEqual(server._clip_json(copy.stem, copy, {})["game"], "Overwatch 2")
             self.assertIsNone(server.playlists.game_for(copy.stem))
             duration = float(subprocess.run(
@@ -1753,7 +1808,7 @@ class TrimEncoderTests(unittest.IsolatedAsyncioTestCase):
             self.assertAlmostEqual(duration, 2.0, delta=0.1)
             self.assertEqual(
                 sorted(p.name for p in root.iterdir()),
-                ["Session-trim-2.mp4", "Session-trim.mp4", "Session.mp4", "clip_games.json"],
+                ["Session-trim-3.mp4", "Session-trim.mkv", "Session.mp4", "Session.trimming.mp4", "clip_games.json"],
             )
 
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg not installed")
@@ -2192,6 +2247,70 @@ class ShareServerConfigApiTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(win.destroy.call_count, 0 if opt_in else 1)
                         shutdown.assert_not_called()
 
+    async def test_filename_templates_reject_non_strings_without_saving(self) -> None:
+        from vice import config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.object(config, "CONFIG_DIR", root), mock.patch.object(
+                config, "CONFIG_PATH", root / "config.toml"
+            ):
+                cfg = Config(output=OutputConfig(
+                    directory=str(root / "clips"), image_directory=str(root / "images"),
+                    clip_name_template="clip_$n", session_name_template="session_$n",
+                ))
+                config.save(cfg)
+                before = config.CONFIG_PATH.read_bytes()
+                server = ShareServer(cfg)
+                server.apply_config_cb = mock.AsyncMock()
+                for field in ("clip_name_template", "session_name_template"):
+                    for value in (17, 0, True, False, None, [], {"bad": "value"}):
+                        with self.subTest(field=field, value=value):
+                            response = await server._api_set_config(_JsonRequest({
+                                "output": {field: value},
+                            }))
+                            self.assertEqual(response.status, 400)
+                            self.assertFalse(json.loads(response.text)["ok"])
+                            self.assertIn(field, json.loads(response.text)["error"])
+                            self.assertEqual(config.CONFIG_PATH.read_bytes(), before)
+                            self.assertEqual(server.cfg.output.clip_name_template, "clip_$n")
+                            self.assertEqual(server.cfg.output.session_name_template, "session_$n")
+                server.apply_config_cb.assert_not_awaited()
+                response = await server._api_set_config(_JsonRequest({
+                    "output": {"clip_name_template": "", "session_name_template": "new_$n"},
+                }))
+                self.assertEqual(response.status, 200)
+                self.assertEqual(config.load().output.clip_name_template, "")
+                self.assertEqual(config.load().output.session_name_template, "new_$n")
+                server.apply_config_cb.assert_awaited_once()
+
+    async def test_filename_templates_roundtrip_and_partial_save(self) -> None:
+        from vice import config
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.object(config, "CONFIG_DIR", root), mock.patch.object(
+                config, "CONFIG_PATH", root / "config.toml"
+            ):
+                (root / "config.toml").write_text('[output]\nclip_name_template = "clip_$n"\n')
+                cfg = config.load()
+                self.assertEqual(cfg.output.session_name_template, "")
+                server = ShareServer(cfg)
+                response = await server._api_set_config(_JsonRequest({
+                    "output": {"session_name_template": "session_$n"},
+                }))
+                self.assertTrue(json.loads(response.text)["ok"])
+                fetched = json.loads((await server._api_get_config(mock.Mock())).text)
+                self.assertEqual(fetched["output"]["clip_name_template"], "clip_$n")
+                self.assertEqual(fetched["output"]["session_name_template"], "session_$n")
+                self.assertEqual(server.cfg.output.session_name_template, "session_$n")
+                response = await server._api_set_config(_JsonRequest({
+                    "output": {"session_name_template": ""},
+                }))
+                self.assertTrue(json.loads(response.text)["ok"])
+                self.assertEqual(config.load().output.session_name_template, "")
+                self.assertEqual(config.load().output.clip_name_template, "clip_$n")
+
     async def test_notification_settings_apply_without_a_restart(self) -> None:
         # #297: the daemon reads self.cfg when it plays a sound, so a section
         # left out of the live copy only changes after a restart.
@@ -2458,6 +2577,86 @@ class EditorApiTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(resp.status, 200)
         self.assertEqual(self.server.editor_project.load()["items"], [])
 
+    async def test_export_and_recorders_share_output_reservations(self) -> None:
+        from vice.recorder import _next_session_path
+
+        clip = self.output_dir / "source.mp4"
+        clip.write_bytes(b"synthetic")
+        self.server.add_clip(clip)
+        self.server._meta["source"] = {"duration": 10, "width": 1920, "height": 1080, "audio_streams": 0}
+        project = self._project([
+            {"id": "i1", "kind": "clip", "trackId": "V1",
+             "clipId": "source", "start": 0, "dur": 2, "offset": 0},
+        ])
+        reserved = self.server._reserved_recordings()
+        session = _next_session_path(self.output_dir, ext="mkv", template="shared",
+                                     reserved_paths=reserved)
+        with mock.patch.object(self.server._exports, "start") as start:
+            async with self.client.post(f"{self.base}/api/editor/export",
+                    json={"project": project, "filename": "shared"}) as resp:
+                self.assertEqual(resp.status, 400)
+            start.assert_not_called()
+            async with self.client.post(f"{self.base}/api/editor/export",
+                    json={"project": project, "filename": "safe-export"}) as resp:
+                self.assertEqual(resp.status, 200)
+            final = self.output_dir / "safe-export.mp4"
+            self.assertIn(final, reserved)
+            allocated = _next_session_path(self.output_dir, template="safe-export",
+                                           reserved_paths=reserved)
+            self.assertEqual(allocated.name, "safe-export_2.mp4")
+            start.call_args.kwargs["cleanup"]()
+            self.assertNotIn(final, reserved)
+            self.assertIn(session, reserved)
+            self.assertIn(allocated, reserved)
+
+    async def test_pending_exports_block_names_without_advancing_recording_numbers(self) -> None:
+        from vice.recorder import GSRRecorder, _next_clip_path, _next_session_path
+
+        clip = self.output_dir / "source.mp4"
+        clip.write_bytes(b"synthetic")
+        self.server.add_clip(clip)
+        self.server._meta["source"] = {"duration": 10, "width": 1920, "height": 1080, "audio_streams": 0}
+        project = self._project([
+            {"id": "i1", "kind": "clip", "trackId": "V1",
+             "clipId": "source", "start": 0, "dur": 2, "offset": 0},
+        ])
+        recorder = GSRRecorder(self.server.cfg)
+        self.server.reserved_output_paths_cb = lambda: recorder._reserved_output_paths
+        reserved = recorder._reserved_output_paths
+        for filename, allocate, template, expected, following, released in (
+            ("Vice_Session_99", _next_session_path, "", "Vice_Session_1.mkv", "Vice_Session_2.mkv", "Vice_Session_1.mp4"),
+            ("Vice_Session_1", _next_session_path, "", "Vice_Session_1_2.mkv", "Vice_Session_2.mkv", "Vice_Session_1.mp4"),
+            ("capture_99", _next_clip_path, "capture_$n", "capture_1.mkv", "capture_2.mkv", "capture_1.mp4"),
+            ("other_1", _next_session_path, "other_$n", "other_1_2.mkv", "other_2.mkv", "other_1.mp4"),
+        ):
+            with self.subTest(filename=filename), mock.patch.object(self.server._exports, "start") as start:
+                async with self.client.post(f"{self.base}/api/editor/export",
+                        json={"project": project, "filename": filename}) as resp:
+                    self.assertEqual(resp.status, 200)
+                final = self.output_dir / f"{filename}.mp4"
+                self.assertIn(final, reserved)
+                self.assertFalse(final.exists())
+                first = second = None
+                try:
+                    first = allocate(self.output_dir, ext="mkv", template=template,
+                                     reserved_paths=reserved)
+                    self.assertEqual(first.name, expected)
+                    second = allocate(self.output_dir, ext="mkv", template=template,
+                                      reserved_paths=reserved)
+                    self.assertEqual(second.name, following)
+                    self.assertNotEqual(first.stem, final.stem)
+                finally:
+                    start.call_args.kwargs["cleanup"]()
+                    if first is not None:
+                        reserved.discard(first)
+                    if second is not None:
+                        reserved.discard(second)
+                self.assertNotIn(final, reserved)
+                self.assertNotIn(final, reserved.pending_exports)
+                after = allocate(self.output_dir, template=template, reserved_paths=reserved)
+                self.assertEqual(after.name, released)
+                reserved.discard(after)
+
     async def test_export_rejects_invalid_projects(self) -> None:
         async with self.client.post(f"{self.base}/api/editor/export", json={
             "project": self._project([
@@ -2535,6 +2734,8 @@ class EditorApiTests(unittest.IsolatedAsyncioTestCase):
                          "ffmpeg not installed")
     async def test_export_renders_registers_and_reports_progress(self) -> None:
         self._make_clip("Vice_Clip_1.mp4")
+        neighbor = self.output_dir / ".my-edit.export.mp4"
+        neighbor.write_bytes(b"another recording")
         ws = await self.client.ws_connect(f"ws://127.0.0.1:{self.local_port}/ws")
 
         async with self.client.post(f"{self.base}/api/editor/export", json={
@@ -2566,7 +2767,8 @@ class EditorApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(done["clip"]["slug"], "my-edit")
         self.assertTrue(final.exists())
         self.assertIn("my-edit", self.server._clips)
-        self.assertFalse((self.output_dir / ".my-edit.export.mp4").exists())
+        self.assertEqual(neighbor.read_bytes(), b"another recording")
+        self.assertFalse(list(self.output_dir.glob(".vice-media-*")))
 
         # The temp work dir is cleaned up once the job ends.
         work_root = Path(self.tmpdir.name) / "exports"
@@ -3074,6 +3276,8 @@ class ImageApiTests(unittest.IsolatedAsyncioTestCase):
         self.server.add_image(shot)
         await asyncio.sleep(0)
         before = shot.read_bytes()
+        neighbor = shot.with_suffix(".annotating.png")
+        neighbor.write_bytes(b"another screenshot")
 
         # A different picture of the same size, so a byte comparison proves the
         # write landed rather than proving the sizes differ.
@@ -3097,8 +3301,10 @@ class ImageApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(updated["slug"], "Vice_Shot_1")
         self.assertEqual(shot.read_bytes(), payload)
         self.assertNotEqual(shot.read_bytes(), before)
-        # No .annotating leftover, and no second copy under a new name.
-        self.assertEqual(sorted(p.name for p in self.image_dir.iterdir()), ["Vice_Shot_1.png"])
+        # The former predictable scratch name belongs to another screenshot.
+        self.assertEqual(neighbor.read_bytes(), b"another screenshot")
+        self.assertEqual(sorted(p.name for p in self.image_dir.iterdir()),
+                         ["Vice_Shot_1.annotating.png", "Vice_Shot_1.png"])
 
     async def test_annotate_refuses_a_body_that_is_not_a_png(self) -> None:
         shot = self.image_dir / "Vice_Shot_1.png"

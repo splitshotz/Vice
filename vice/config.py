@@ -209,10 +209,23 @@ class OutputConfig:
     # Auto-file each clip into a per-game playlist when a known game is focused.
     # Independent of filename tagging; uses the same detection.
     auto_playlist_by_game: bool = True
-    # Override the Vice_Clip_N[_Game] clip filename. Supports $n, $date, $time
-    # and $game; empty keeps the default naming. Session recordings are
-    # unaffected. e.g. "clip_$date_$time" -> clip_2026-07-19_1600.mp4
+    # Override clip filenames. Supports $n, $date, $time and $game;
+    # empty keeps Vice_Clip_N[_Game].
     clip_name_template: str = ""
+    # The same tokens, with independent numbering for session recordings.
+    # Empty keeps Vice_Session_N[_Game], even with a custom clip template.
+    session_name_template: str = ""
+
+
+def normalize_filename_templates(output: OutputConfig, *, strict: bool = False) -> None:
+    """Reject malformed API values; recover old on-disk settings to defaults."""
+    for field_name in ("clip_name_template", "session_name_template"):
+        if not isinstance(getattr(output, field_name), str):
+            message = f"output.{field_name} must be a string"
+            if strict:
+                raise ValueError(message)
+            log.warning("%s; using default naming", message)
+            setattr(output, field_name, "")
 
 
 @dataclass
@@ -691,6 +704,7 @@ def load() -> Config:
         overlay=OverlayConfig(**_known_keys(OverlayConfig, merged.get("overlay", {}))),
         voice=VoiceConfig(**_known_keys(VoiceConfig, merged.get("voice", {}))),
     )
+    normalize_filename_templates(cfg.output)
     ensure_buffer_covers_clip_presets(cfg)
     clamp_recording_limits(cfg)
     normalize_overlay(cfg)

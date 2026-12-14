@@ -11,21 +11,87 @@ import asyncio
 import json
 import logging
 import math
+import os
+import re
+import tempfile
 from fractions import Fraction
 from pathlib import Path
 from typing import Optional
 
 log = logging.getLogger("vice.media")
 
-# Suffix patterns for temp files written during in-place edits
-# (trim / watermark / remux). Leftovers mean a previous run was
-# interrupted mid-edit; they are safe to delete at daemon startup.
-TEMP_FILE_GLOBS = ("*.trim.mp4", "*.wm.mp4", "*.fix.mp4", "*.trimming.mp4",
-                   "*.trim.mkv", "*.wm.mkv", "*.fix.mkv", "*.trimming.mkv",
-                   "*.export.mp4",
-                   # Left behind when an image annotation is interrupted
-                   # between writing the new picture and moving it into place.
-                   "*.annotating.png", "*.annotating.jpg", "*.annotating.jpeg")
+# Scratch outputs live in private, unique subdirectories on the destination
+# filesystem. A custom recording name can never address a file inside one.
+_SCRATCH_PREFIX = ".vice-media-"
+_SCRATCH_NAME = re.compile(r"^\.vice-media-[a-z0-9_]+$")
+_SCRATCH_MARKER = ".vice-scratch"
+_SCRATCH_VERSION = b"Vice media scratch v1\n"
+_SCRATCH_EXTENSIONS = {".mp4", ".mkv", ".png", ".jpg", ".jpeg"}
+_active_scratch: set[Path] = set()
+
+
+def _remove_scratch(directory: Path) -> None:
+    """Remove only a recognized scratch directory, without following links.
+
+    If unexpected contents are present, preserve the entire directory.
+    """
+    try:
+        if (not _SCRATCH_NAME.fullmatch(directory.name)
+                or directory.is_symlink() or not directory.is_dir()
+                or directory.stat().st_uid != os.getuid()):
+            return
+        marker = directory / _SCRATCH_MARKER
+        if marker.is_symlink() or not marker.is_file():
+            return
+        if marker.stat().st_size != len(_SCRATCH_VERSION) or marker.read_bytes() != _SCRATCH_VERSION:
+            return
+        contents = list(directory.iterdir())
+        outputs = [p for p in contents if p != marker]
+        if any(p.stem != "output" or p.suffix not in _SCRATCH_EXTENSIONS
+               or p.is_symlink() or not p.is_file() for p in outputs):
+            return
+        for output in outputs:
+            output.unlink()
+        marker.unlink()
+        directory.rmdir()
+    except OSError as exc:
+        log.warning("Could not clean media scratch directory %s: %s", directory.name, exc)
+
+
+class MediaScratch:
+    """Own one temporary media output beside, but outside, the library.
+
+    Keep it on the destination filesystem so the final replacement is atomic.
+    Use as a context manager or explicitly close it when an export job ends.
+    """
+
+    def __init__(self, directory: Path, extension: str) -> None:
+        if extension not in _SCRATCH_EXTENSIONS:
+            raise ValueError(f"Unsupported scratch extension: {extension}")
+        self.directory = Path(tempfile.mkdtemp(prefix=_SCRATCH_PREFIX, dir=directory.resolve()))
+        try:
+            (self.directory / _SCRATCH_MARKER).write_bytes(_SCRATCH_VERSION)
+        except OSError:
+            # A failed marker write may have left a partial marker. Only
+            # remove the path just created by this operation.
+            try:
+                (self.directory / _SCRATCH_MARKER).unlink(missing_ok=True)
+                self.directory.rmdir()
+            except OSError:
+                pass
+            raise
+        self.path = self.directory / f"output{extension}"
+        _active_scratch.add(self.directory)
+
+    def close(self) -> None:
+        _remove_scratch(self.directory)
+        _active_scratch.discard(self.directory)
+
+    def __enter__(self) -> Path:
+        return self.path
+
+    def __exit__(self, *_exc) -> None:
+        self.close()
 
 
 async def communicate_with_timeout(
@@ -239,13 +305,13 @@ async def get_duration(path: Path) -> float:
 
 
 def cleanup_temp_files(directory: Path) -> None:
-    """Delete leftover in-place-edit temp files from interrupted runs."""
+    """Remove abandoned, explicitly owned scratch outputs.
+
+    Old suffix-based temporary names are indistinguishable from legitimate
+    custom recordings. Never delete such top-level files automatically.
+    """
     if not directory.is_dir():
         return
-    for pattern in TEMP_FILE_GLOBS:
-        for stale in directory.glob(pattern):
-            try:
-                stale.unlink()
-                log.info("Removed stale temp file %s", stale.name)
-            except OSError as exc:
-                log.warning("Could not remove stale temp file %s: %s", stale, exc)
+    for stale in directory.resolve().glob(f"{_SCRATCH_PREFIX}*"):
+        if stale not in _active_scratch:
+            _remove_scratch(stale)

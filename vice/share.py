@@ -49,13 +49,14 @@ from .editor import (DISCORD_MAX_BYTES, DISCORD_MAX_MB, DiscordTooLarge, EditorP
                      default_export_name, discord_bitrates, project_extent,
                      sanitize_export_name, text_file_contents,
                      validate_project)
-from .media import communicate_with_timeout, probe_media, probe_media_detailed
+from .media import MediaScratch, communicate_with_timeout, probe_media, probe_media_detailed
 from .playlists import (IMAGE_PREFIX, PlaylistStore, build_tag_index,
                         image_slug)
 from .recorder import (IMAGE_EXTS, KEEP_ALL_STREAMS, _available_encoders,
                        _is_nvidia, filename_tag, list_display_options,
                        list_gsr_audio_sources, next_image_path,
-                       slugify_clip_name)
+                       slugify_clip_name, video_name_available, OutputReservations)
+from . import recording_names
 from .config import discord_size
 from .runtime import actual_home_dir, load_user_systemd_env, resolve_path, session_launch_env
 
@@ -557,13 +558,13 @@ def _trim_encoder_args(encoder: str,
     return [], ["-c:v", encoder, "-preset", "veryfast", "-crf", crf, *cap, "-c:a", "copy"]
 
 
-def _trimmed_copy_path(path: Path) -> Path:
+def _trimmed_copy_path(path: Path, reserved_paths: Optional[set[Path]] = None) -> Path:
     """A free name beside *path* for a trimmed copy: "<name>-trim", then
     "<name>-trim-2" and so on."""
     stem = f"{path.stem}-trim"
     candidate = path.with_name(f"{stem}{path.suffix}")
     n = 2
-    while candidate.exists():
+    while not video_name_available(candidate, reserved_paths):
         candidate = path.with_name(f"{stem}-{n}{path.suffix}")
         n += 1
     return candidate
@@ -900,41 +901,36 @@ async def _remux_moov(path: Path) -> bool:
     (this used to truncate healthy clips to 0.02 s). Returns True when
     the remuxed file replaced the original.
     """
-    tmp = path.with_suffix(path.suffix + ".fix.mp4")
     try:
-        proc = await asyncio.create_subprocess_exec(
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-i", str(path), *KEEP_ALL_STREAMS, "-c", "copy",
-            "-movflags", "+faststart", str(tmp),
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        await communicate_with_timeout(proc, timeout=60)
-        if proc.returncode == 0 and tmp.exists():
-            remuxed = await probe_media(tmp)
-            orig_size = path.stat().st_size
-            if (
-                remuxed
-                and remuxed["duration"] > 0
-                and tmp.stat().st_size >= orig_size * 0.5
-            ):
-                tmp.replace(path)
-                return True
-            log.warning(
-                "Remux of %s produced an invalid or truncated file "
-                "(duration=%.2fs, %d → %d bytes), keeping the original",
-                path.name,
-                remuxed["duration"] if remuxed else 0.0,
-                orig_size,
-                tmp.stat().st_size,
+        with MediaScratch(path.parent, ".mp4") as tmp:
+            proc = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+                "-i", str(path), *KEEP_ALL_STREAMS, "-c", "copy",
+                "-movflags", "+faststart", str(tmp),
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
             )
+            await communicate_with_timeout(proc, timeout=60)
+            if proc.returncode == 0 and tmp.exists():
+                remuxed = await probe_media(tmp)
+                orig_size = path.stat().st_size
+                if (
+                    remuxed
+                    and remuxed["duration"] > 0
+                    and tmp.stat().st_size >= orig_size * 0.5
+                ):
+                    tmp.replace(path)
+                    return True
+                log.warning(
+                    "Remux of %s produced an invalid or truncated file "
+                    "(duration=%.2fs, %d → %d bytes), keeping the original",
+                    path.name,
+                    remuxed["duration"] if remuxed else 0.0,
+                    orig_size,
+                    tmp.stat().st_size,
+                )
     except Exception as exc:
         log.warning("Remux of %s failed: %s", path.name, exc)
-    finally:
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError as exc:
-            log.debug("Could not remove the remux temp file %s: %s", tmp.name, exc)
     return False
 
 
@@ -1188,6 +1184,8 @@ class ShareServer:
 
         # Injected by ViceDaemon so /api/trigger works
         self.trigger_clip_cb: Optional[Callable[[], Coroutine]] = None
+        self.reserved_output_paths_cb: Optional[Callable[[], OutputReservations]] = None
+        self._standalone_reservations = OutputReservations()
         # Injected so the Settings "Check now" button can skip the daily wait.
         self.check_update_cb: Optional[Callable[[], Coroutine]] = None
         # Injected so /api/status can report live state
@@ -2050,6 +2048,7 @@ class ShareServer:
         _purge_clip_discord(path)
         if path and path.exists():
             path.unlink()
+            recording_names.deleted(path)
         _purge_slug_thumbs(slug)
         _purge_slug_proxies(slug)
         (HIGHLIGHTS_DIR / f"{slug}.json").unlink(missing_ok=True)
@@ -2102,113 +2101,113 @@ class ShareServer:
             return web.json_response({"ok": False, "error": "end must be after start"})
 
         ext = path.suffix.lstrip(".") or "mp4"
-        tmp = path.with_suffix(f".trimming.{ext}")
-        faststart = ["-movflags", "+faststart"] if ext == "mp4" else []
-        source_codec = (await self._get_meta(slug, path)).get("vcodec", "")
+        with MediaScratch(path.parent, f".{ext}") as tmp:
+            faststart = ["-movflags", "+faststart"] if ext == "mp4" else []
+            source_codec = (await self._get_meta(slug, path)).get("vcodec", "")
 
-        def _trim_cmd(encoder: Optional[str], bitrate: Optional[int] = None) -> list[str]:
-            """Stream copy when *encoder* is None, otherwise re-encode the video
-            with it. Audio is copied either way, so every recorded track
-            survives at its original quality.
+            def _trim_cmd(encoder: Optional[str], bitrate: Optional[int] = None) -> list[str]:
+                """Stream copy when *encoder* is None, otherwise re-encode the video
+                with it. Audio is copied either way, so every recorded track
+                survives at its original quality.
 
-            A re-encode starts the video exactly on the in-point, but copied
-            audio still reaches back to the keyframe before it, as packets
-            marked for discard under a leading edit list. When that lead-in is
-            not a whole number of audio packets, Chromium before about 107
-            refuses the file with "unfixable negative timestamp", which is the
-            QtWebEngine 6.4 that Ubuntu 24.04 and Pop!_OS ship (#246). The
-            output-side -ss 0 drops those packets instead.
-            """
-            if encoder is None:
-                pre, out, drop_lead_in = [], ["-c", "copy"], []
-            else:
-                pre, out = _trim_encoder_args(encoder, bitrate)
-                drop_lead_in = ["-ss", "0"]
-            return [
-                "ffmpeg", "-hide_banner", "-loglevel", "error", *pre,
-                "-ss", str(start), "-i", str(path), *drop_lead_in,
-                "-t",  str(end - start),
-                *KEEP_ALL_STREAMS,
-                *out,
-                *faststart,
-                "-y",  str(tmp),
-            ]
+                A re-encode starts the video exactly on the in-point, but copied
+                audio still reaches back to the keyframe before it, as packets
+                marked for discard under a leading edit list. When that lead-in is
+                not a whole number of audio packets, Chromium before about 107
+                refuses the file with "unfixable negative timestamp", which is the
+                QtWebEngine 6.4 that Ubuntu 24.04 and Pop!_OS ship (#246). The
+                output-side -ss 0 drops those packets instead.
+                """
+                if encoder is None:
+                    pre, out, drop_lead_in = [], ["-c", "copy"], []
+                else:
+                    pre, out = _trim_encoder_args(encoder, bitrate)
+                    drop_lead_in = ["-ss", "0"]
+                return [
+                    "ffmpeg", "-hide_banner", "-loglevel", "error", *pre,
+                    "-ss", str(start), "-i", str(path), *drop_lead_in,
+                    "-t",  str(end - start),
+                    *KEEP_ALL_STREAMS,
+                    *out,
+                    *faststart,
+                    "-y",  str(tmp),
+                ]
 
-        async def _run(cmd: list[str], timeout: int) -> tuple[bool, str]:
-            try:
-                proc = await asyncio.create_subprocess_exec(
-                    *cmd,
-                    stdout=asyncio.subprocess.DEVNULL,
-                    stderr=asyncio.subprocess.PIPE,
-                )
-                _, stderr = await communicate_with_timeout(proc, timeout=timeout)
-                return proc.returncode == 0, (stderr or b"").decode()[:300]
-            except asyncio.TimeoutError:
-                return False, "ffmpeg timed out"
+            async def _run(cmd: list[str], timeout: int) -> tuple[bool, str]:
+                try:
+                    proc = await asyncio.create_subprocess_exec(
+                        *cmd,
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.PIPE,
+                    )
+                    _, stderr = await communicate_with_timeout(proc, timeout=timeout)
+                    return proc.returncode == 0, (stderr or b"").decode()[:300]
+                except asyncio.TimeoutError:
+                    return False, "ffmpeg timed out"
 
-        # Copy first: it is instant and lossless, and a cut that lands on a
-        # keyframe needs nothing else. When the copy would not play, re-encode
-        # into the clip's own codec, which is the only way to give the exact
-        # frame the user asked for. Seeking to the previous keyframe instead
-        # would play, but it would silently hand back a clip that starts before
-        # the chosen in-point (#172).
-        ok, err = await _run(_trim_cmd(None), 120)
-        if ok:
-            problem = await _trim_result_problem(tmp)
-            if problem:
-                log.info("Copy trim of %s %s, re-encoding", path.name, problem)
-        else:
-            problem = "could not be stream copied"
-            log.warning("Copy trim of %s failed, re-encoding: %s", path.name, err)
-
-        if problem:
-            candidates = await asyncio.to_thread(_trim_encoder_candidates, source_codec)
-            bitrate = await _video_bitrate(path)
-            for encoder in candidates:
-                ok, err = await _run(_trim_cmd(encoder, bitrate), 900)
-                if not ok:
-                    log.info("Trim of %s with %s failed: %s", path.name, encoder, err)
-                    continue
+            # Copy first: it is instant and lossless, and a cut that lands on a
+            # keyframe needs nothing else. When the copy would not play, re-encode
+            # into the clip's own codec, which is the only way to give the exact
+            # frame the user asked for. Seeking to the previous keyframe instead
+            # would play, but it would silently hand back a clip that starts before
+            # the chosen in-point (#172).
+            ok, err = await _run(_trim_cmd(None), 120)
+            if ok:
                 problem = await _trim_result_problem(tmp)
                 if problem:
-                    err = f"the trimmed clip {problem}"
-                    log.warning("Trim of %s with %s %s", path.name, encoder, problem)
-                    continue
-                _remember_trim_encoder(source_codec, encoder)
-                log.info("Trimmed %s with %s", path.name, encoder)
-                break
+                    log.info("Copy trim of %s %s, re-encoding", path.name, problem)
+            else:
+                problem = "could not be stream copied"
+                log.warning("Copy trim of %s failed, re-encoding: %s", path.name, err)
 
-        # Never replace the user's recording with a file Vice has not decoded.
-        # Failing here leaves the original on disk and says why, which beats
-        # handing back a clip that opens black and explains nothing (#172).
-        if problem or not ok or not tmp.exists():
-            tmp.unlink(missing_ok=True)
-            return web.json_response(
-                {"ok": False, "error": err or problem or "trim failed"})
+            if problem:
+                candidates = await asyncio.to_thread(_trim_encoder_candidates, source_codec)
+                bitrate = await _video_bitrate(path)
+                for encoder in candidates:
+                    ok, err = await _run(_trim_cmd(encoder, bitrate), 900)
+                    if not ok:
+                        log.info("Trim of %s with %s failed: %s", path.name, encoder, err)
+                        continue
+                    problem = await _trim_result_problem(tmp)
+                    if problem:
+                        err = f"the trimmed clip {problem}"
+                        log.warning("Trim of %s with %s %s", path.name, encoder, problem)
+                        continue
+                    _remember_trim_encoder(source_codec, encoder)
+                    log.info("Trimmed %s with %s", path.name, encoder)
+                    break
 
-        # The library dates a clip by its file, and a trim writes a new one.
-        # Keep the recording's own date (#339).
-        recorded = path.stat()
-        os.utime(tmp, ns=(recorded.st_atime_ns, recorded.st_mtime_ns))
-        kept_keys = keystore.load_sidecar(slug)
-        if as_copy:
-            target = _trimmed_copy_path(path)
-            tmp.replace(target)
+            # Never replace the user's recording with a file Vice has not decoded.
+            # Failing here leaves the original on disk and says why, which beats
+            # handing back a clip that opens black and explains nothing (#172).
+            if problem or not ok or not tmp.exists():
+                tmp.unlink(missing_ok=True)
+                return web.json_response(
+                    {"ok": False, "error": err or problem or "trim failed"})
+
+            # Preserve the recording date when replacing or copying a trim (#339).
+            recorded = path.stat()
+            os.utime(tmp, ns=(recorded.st_atime_ns, recorded.st_mtime_ns))
+            kept_keys = keystore.load_sidecar(slug)
+            if as_copy:
+                target = _trimmed_copy_path(path, self._reserved_recordings())
+                tmp.replace(target)
+                recording_names.copied_clip(target)
+                if kept_keys is not None:
+                    keystore.save_sidecar(target.stem, keystore.cut_intervals(kept_keys, start, end))
+                self.add_clip(target, self._clip_game(slug), session=slug in self._clip_games)
+                return web.json_response({"ok": True, "slug": target.stem, "copy": True})
+
+            tmp.replace(path)
             if kept_keys is not None:
-                keystore.save_sidecar(target.stem, keystore.cut_intervals(kept_keys, start, end))
-            self.add_clip(target, self._clip_game(slug), session=slug in self._clip_games)
-            return web.json_response({"ok": True, "slug": target.stem, "copy": True})
-
-        tmp.replace(path)
-        if kept_keys is not None:
-            keystore.save_sidecar(slug, keystore.cut_intervals(kept_keys, start, end))
-        # Clear cached thumbnail and metadata so they regenerate on next access
-        _purge_slug_thumbs(slug)
-        _purge_slug_proxies(slug)
-        _purge_clip_discord(path)
-        self._meta.pop(slug, None)
-        asyncio.create_task(self._broadcast_clip(slug, path))
-        return web.json_response({"ok": True, "slug": slug})
+                keystore.save_sidecar(slug, keystore.cut_intervals(kept_keys, start, end))
+            # Clear cached thumbnail and metadata so they regenerate on next access
+            _purge_slug_thumbs(slug)
+            _purge_slug_proxies(slug)
+            _purge_clip_discord(path)
+            self._meta.pop(slug, None)
+            asyncio.create_task(self._broadcast_clip(slug, path))
+            return web.json_response({"ok": True, "slug": slug})
 
     async def _api_clip_game(self, req: web.Request) -> web.Response:
         """Set a clip's game by hand, for when detection missed it (#187). An
@@ -2234,6 +2233,10 @@ class ShareServer:
         await self._broadcast_clip(slug, path)
         return web.json_response({"ok": True, "game": game or None})
 
+    def _reserved_recordings(self) -> OutputReservations:
+        return (self.reserved_output_paths_cb() if self.reserved_output_paths_cb
+                else self._standalone_reservations)
+
     async def _api_rename(self, req: web.Request) -> web.Response:
         slug = req.match_info["slug"]
         path = self._clips.get(slug)
@@ -2258,8 +2261,10 @@ class ShareServer:
             return web.json_response({"ok": False, "error": "that name will not work as a file"})
 
         new_path = path.parent / f"{stem}{ext}"
-        if new_path.exists() and new_path != path:
-            return web.json_response({"ok": False, "error": "A clip with that name already exists"})
+        if new_path != path and (
+            stem in self._clips or not video_name_available(new_path, self._reserved_recordings())
+        ):
+            return web.json_response({"ok": False, "error": "A clip with that name already exists or is reserved"})
 
         # A rename keeps the file's size and modification time, so the cached
         # thumbnail and previews are still valid. Purging them made an H.265
@@ -2267,6 +2272,7 @@ class ShareServer:
         cached = frozenset(_current_cache_files(path))
         old_stem = path.stem
         path.rename(new_path)
+        recording_names.renamed(path, new_path)
         new_slug = new_path.stem
 
         # Update internal state
@@ -2542,13 +2548,12 @@ class ShareServer:
 
         # Written beside the original and moved into place, so an interrupted
         # save cannot leave the user with half a screenshot.
-        tmp = path.with_suffix(f".annotating{path.suffix}")
         target = path.with_suffix(".png")
         try:
-            tmp.write_bytes(data)
-            tmp.replace(target)
+            with MediaScratch(path.parent, ".png") as tmp:
+                tmp.write_bytes(data)
+                tmp.replace(target)
         except OSError as exc:
-            tmp.unlink(missing_ok=True)
             log.warning("Saving the annotated %s failed: %s", path.name, exc)
             return web.json_response({"ok": False, "error": str(exc)})
 
@@ -2798,6 +2803,15 @@ class ShareServer:
             )
         return sources
 
+    def _available_export_name(self, directory: Path) -> str:
+        reserved = self._reserved_recordings()
+        name = default_export_name(directory)
+        n = int(Path(name).stem.rsplit("_", 1)[1])
+        while not video_name_available(directory / name, reserved):
+            n += 1
+            name = f"Vice_Edit_{n}.mp4"
+        return name
+
     async def _api_editor_export(self, req: web.Request) -> web.Response:
         try:
             body = await req.json()
@@ -2842,9 +2856,9 @@ class ShareServer:
                     {"ok": False, "error": "that name will not work as a file"},
                     status=400)
         else:
-            name = default_export_name(dest)
+            name = self._available_export_name(dest)
         final = dest / name
-        if final.exists():
+        if not video_name_available(final, self._reserved_recordings()):
             return web.json_response(
                 {"ok": False, "error": "a file with that name already exists"},
                 status=400)
@@ -2855,7 +2869,6 @@ class ShareServer:
         for path, text in text_file_contents(project, work).items():
             path.write_text(text)
 
-        tmp = dest / f".{final.stem}.export.mp4"
         discord_optimized = bool(body.get("discord_optimized"))
         accent = str(body.get("accent", "")) or "#0099ff"
         key_burn = None
@@ -2864,6 +2877,12 @@ class ShareServer:
                 _key_burn_for, project, sources, work / "keys", accent,
                 self.cfg.overlay.keys_hidden, self.cfg.overlay.keys_layout)
         try:
+            scratch = MediaScratch(dest, ".mp4")
+        except OSError as exc:
+            shutil.rmtree(work, ignore_errors=True)
+            return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        tmp = scratch.path
+        try:
             cmd = build_export_cmd(project, sources, tmp,
                                    accent=accent,
                                    text_dir=work,
@@ -2871,26 +2890,46 @@ class ShareServer:
                                    key_burn=key_burn,
                                    discord_max_mb=self._discord_max_mb())
         except DiscordTooLarge as exc:
+            scratch.close()
             shutil.rmtree(work, ignore_errors=True)
             return web.json_response({"ok": False, "error": str(exc)}, status=400)
+        except BaseException:
+            scratch.close()
+            shutil.rmtree(work, ignore_errors=True)
+            raise
         add_to_library = bool(body.get("add_to_library"))
 
         async def on_done(path: Path) -> Optional[dict]:
             target = path
             if location != "library" and add_to_library:
                 copy = out_dir / name
-                if copy.exists():
-                    copy = out_dir / default_export_name(out_dir)
+                if not video_name_available(copy, self._reserved_recordings()):
+                    copy = out_dir / self._available_export_name(out_dir)
                 out_dir.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(path, copy)
                 target = copy
             elif location != "library":
                 return None
+            recording_names.copied_clip(target)
             self.add_clip(target)
             meta = await self._get_meta(target.stem, target)
             return self._clip_json(target.stem, target, meta)
 
+        # Key-overlay preparation may have yielded since we chose the name.
+        # Reserve the final output before starting the writer. The scratch
+        # output is in its own directory outside the recording namespace.
+        reservations = self._reserved_recordings()
+        if not video_name_available(final, reservations):
+            scratch.close()
+            shutil.rmtree(work, ignore_errors=True)
+            return web.json_response(
+                {"ok": False, "error": "a file with that name already exists or is reserved"},
+                status=400)
+        reservations.reserve_export(final)
+
         def cleanup() -> None:
+            reservations.discard(final)
+            scratch.close()
             shutil.rmtree(work, ignore_errors=True)
 
         try:
@@ -2902,6 +2941,9 @@ class ShareServer:
             cleanup()
             return web.json_response(
                 {"ok": False, "error": "an export is already running"}, status=409)
+        except BaseException:
+            cleanup()
+            raise
         log.info("Editor export %s started: %s", job_id, final)
         return web.json_response({"ok": True, "job_id": job_id, "path": str(final)})
 
@@ -2972,7 +3014,7 @@ class ShareServer:
             normalize_overlay,
             normalize_voice,
             normalize_clip_presets, normalize_combo, normalize_focus_blocklist,
-            validate_hotkeys,
+            normalize_filename_templates, validate_hotkeys,
             load as load_cfg, save as save_cfg,
         )
 
@@ -3068,6 +3110,7 @@ class ShareServer:
             }),
         )
         try:
+            normalize_filename_templates(new_cfg.output, strict=True)
             validate_hotkeys(new_cfg.hotkeys)
         except ValueError as exc:
             return web.json_response({"ok": False, "error": str(exc)}, status=400)
@@ -3144,6 +3187,10 @@ class ShareServer:
         if restart_required:
             payload["warning"] = "Some sharing settings require a full app restart to take effect."
         return web.json_response(payload)
+
+    def recording_paths(self) -> set[Path]:
+        """Registered recordings, including paths renamed during a replay flush."""
+        return set(self._clips.values())
 
     def clip_count(self) -> int:
         """How many clips are in the library right now."""

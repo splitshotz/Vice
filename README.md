@@ -171,6 +171,26 @@ The Flatpak also works on any other distro with Flatpak installed.
 
 Clips live in `~/Videos/Vice/`. Closing the window keeps the daemon recording; reopen from your launcher any time.
 
+Clip and session filename patterns are separate. Both support `$n` (number),
+`$date`, `$time` and `$game` (when game tagging is enabled). Leave the
+session pattern empty to keep `Vice_Session_N` with the usual optional game
+tag, regardless of your clip pattern.
+
+Vice tracks the type and logical name of custom recordings in a hidden
+`.vice-recording-names.json` file in the recording folder so new clips and
+sessions can have independent sequences. Older files have no reliable type
+information: names matching the default session pattern count as sessions,
+and other names count as clips. An old custom clip named
+`Vice_Session_10.mp4`, for example, will count as a session. External renames
+or loss of the index can also change numbering. Colliding names receive a
+suffix rather than reusing an occupied filename.
+If the index is damaged, Vice preserves its original bytes in a hidden
+`.vice-recording-names-corrupt-*.json` backup and recovers any valid entries.
+Missing identities still use the legacy rule above. If the index cannot be
+read safely or recovery cannot be saved, recordings use default names until
+the metadata is accessible again. Pending exports remain excluded from
+numbering, but still reserve their filenames.
+
 ## Why Vice?
 
 OBS has a replay buffer. So why use Vice?
@@ -260,6 +280,7 @@ directory = "~/Videos/Vice"
 tag_clips_with_game   = true  # Vice_Clip_4_Overwatch-2.mp4 when a known game is focused
 auto_playlist_by_game = true  # file each clip into a per-game playlist
 clip_name_template    = ""    # optional: e.g. "clip_$date_$time"; empty keeps default naming
+session_name_template = ""    # optional: e.g. "session_$n"; empty keeps default session names
 
 [sharing]
 enabled           = true

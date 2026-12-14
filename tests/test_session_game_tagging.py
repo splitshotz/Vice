@@ -5,6 +5,7 @@ import json
 import signal
 import tempfile
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -18,7 +19,7 @@ from vice.main import ViceDaemon
 from vice.playlists import PlaylistStore, build_tag_index
 from vice.recorder import (
     Recorder, GSRRecorder, SegmentRecorder, _next_session_path, filename_tag,
-    _spawn_capture, _terminate_group,
+    _spawn_capture, _terminate_group, _next_clip_path,
 )
 from vice.share import ShareServer
 
@@ -96,6 +97,29 @@ class SessionGameTaggingTests(unittest.IsolatedAsyncioTestCase):
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    async def test_session_uses_configured_session_template(self) -> None:
+        self.daemon.cfg.output.clip_name_template = "clip_$n"
+        self.daemon.cfg.output.session_name_template = "  recording_$n_$game  "
+        await self.daemon._start_session()
+        self.assertEqual(
+            self.daemon._session_path.name, "recording_1_Counter-Strike-2.mp4"
+        )
+        with mock.patch.object(
+            self.daemon.share, "add_clip", wraps=self.daemon.share.add_clip,
+        ) as add:
+            await self.daemon._stop_session()
+        add.assert_called_once_with(
+            self.root / "recording_1_Counter-Strike-2.mp4",
+            game="Counter-Strike 2", session=True,
+        )
+        self.assertEqual(self.daemon._last_clip_game, "Earlier replay")
+
+    async def test_custom_clip_template_does_not_change_default_session_name(self) -> None:
+        self.daemon.cfg.output.clip_name_template = "clip_$n"
+        await self.daemon._start_session()
+        self.assertEqual(self.daemon._session_path.name, "Vice_Session_1_Counter-Strike-2.mp4")
+        await self.daemon._stop_session()
 
     def assert_cleared(self) -> None:
         self.assertFalse(self.daemon._session_active)
@@ -529,7 +553,7 @@ class SessionGameTaggingTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((self.root / "highlights" / f"{old_path.stem}.json").exists())
         await d._stop_session()
 
-    async def _cancel_real_capture(self, *, during_start: bool) -> None:
+    async def _cancel_real_capture(self, *, during_start: bool, during_spawn: bool = False) -> None:
         class Process:
             def __init__(self, pid):
                 self.pid = pid
@@ -549,6 +573,18 @@ class SessionGameTaggingTests(unittest.IsolatedAsyncioTestCase):
 
         first, second = Process(41001), Process(41002)
         terminating = asyncio.Event()
+        spawn_entered = asyncio.Event()
+        finish_spawn = asyncio.Event()
+        spawn_count = 0
+
+        async def create_subprocess_exec(*_args, **_kwargs):
+            nonlocal spawn_count
+            spawn_count += 1
+            proc = first if spawn_count == 1 else second
+            if spawn_count == 1 and during_spawn:
+                spawn_entered.set()
+                await finish_spawn.wait()
+            return proc
 
         def send_signal(proc, sig):
             if proc is first and sig == signal.SIGTERM:
@@ -560,15 +596,28 @@ class SessionGameTaggingTests(unittest.IsolatedAsyncioTestCase):
         with mock.patch("vice.recorder._spawn_capture", new=_spawn_capture), \
              mock.patch("vice.recorder._terminate_group", new=_terminate_group), \
              mock.patch("vice.recorder.asyncio.create_subprocess_exec",
-                        new=mock.AsyncMock(side_effect=[first, second])), \
+                        new=mock.AsyncMock(side_effect=create_subprocess_exec)), \
              mock.patch("vice.recorder._signal_group", side_effect=send_signal) as signals, \
              mock.patch("vice.recorder._register_capture") as register, \
              mock.patch("vice.recorder._unregister_capture") as unregister:
             if during_start:
                 task = asyncio.create_task(d._start_session())
-                await first.waiting.wait()
-                old_path = next(self.root.glob("Vice_Session_*.mp4"))
-                task.cancel()
+                if during_spawn:
+                    await spawn_entered.wait()
+                    old_path = next(self.root.glob("Vice_Session_*.mp4"))
+                    task.cancel()
+                    await asyncio.sleep(0)
+                    self.assertFalse(task.done())
+                    task.cancel()
+                    await asyncio.sleep(0)
+                    self.assertFalse(task.done())
+                    self.assertIn(old_path, d.recorder._reserved_output_paths)
+                    self.assertIn(old_path, d.recorder._session_paths)
+                    finish_spawn.set()
+                else:
+                    await first.waiting.wait()
+                    old_path = next(self.root.glob("Vice_Session_*.mp4"))
+                    task.cancel()
                 await terminating.wait()
             else:
                 await d._start_session()
@@ -582,6 +631,8 @@ class SessionGameTaggingTests(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(task.done())
             self.assertTrue(d._session_lock.locked())
             self.assertIs(d.recorder._session_proc, first)
+            self.assertIn(old_path, d.recorder._reserved_output_paths)
+            self.assertIn(old_path, d.recorder._session_paths)
             unregister.assert_not_called()
             # Configuration replacement must defer throughout readiness and
             # termination, not just while the daemon reports active capture.
@@ -602,6 +653,8 @@ class SessionGameTaggingTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(mock.call(first, signal.SIGKILL), signals.call_args_list)
             self.assertIsNone(recorder._session_proc)
             self.assertIsNone(recorder._session_path)
+            self.assertNotIn(old_path, recorder._reserved_output_paths)
+            self.assertIn(old_path, recorder._session_paths)
             self.assertEqual(recorder._session_program, "")
             self.assertFalse(recorder._session_active)
             self.assert_cleared()
@@ -626,6 +679,70 @@ class SessionGameTaggingTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_cancelled_stop_reaps_capture_before_clearing_session(self) -> None:
         await self._cancel_real_capture(during_start=False)
+
+    async def test_cancelled_spawn_reaps_process_before_releasing_reservation(self) -> None:
+        await self._cancel_real_capture(during_start=True, during_spawn=True)
+
+    async def test_known_session_spawn_failure_releases_reservation(self) -> None:
+        paths = []
+
+        def command(path):
+            paths.append(path)
+            return ["missing-capture", str(path)]
+
+        recorder = self.daemon.recorder
+        with mock.patch.object(recorder, "_build_session_cmd", side_effect=command), \
+             mock.patch("vice.recorder._spawn_capture",
+                        new=mock.AsyncMock(side_effect=FileNotFoundError("capture not found"))):
+            result = await recorder.start_session()
+
+        path = paths[0]
+        self.assertIsNone(result)
+        self.assertNotIn(path, recorder._reserved_output_paths)
+        self.assertNotIn(path, recorder._session_paths)
+        self.assertFalse(path.exists())
+
+    async def test_cancelled_unknown_spawn_outcome_retains_reservation(self) -> None:
+        proc = mock.Mock(pid=41005, returncode=None, stderr=None)
+        spawning = asyncio.Event()
+        finish_spawn = asyncio.Event()
+
+        def command(path):
+            return ["capture", str(path)]
+
+        async def create_subprocess_exec(*_args, **_kwargs):
+            spawning.set()
+            await finish_spawn.wait()
+            return proc
+
+        recorder = self.daemon.recorder
+        with mock.patch.object(recorder, "_build_session_cmd", side_effect=command), \
+             mock.patch("vice.recorder._spawn_capture", new=_spawn_capture), \
+             mock.patch("vice.recorder.asyncio.create_subprocess_exec",
+                        new=mock.AsyncMock(side_effect=create_subprocess_exec)), \
+             mock.patch("vice.recorder._register_capture",
+                        side_effect=RuntimeError("registry update failed")):
+            task = asyncio.create_task(self.daemon._start_session())
+            await asyncio.wait_for(spawning.wait(), timeout=1)
+            path = recorder._session_path
+            self.assertIsNotNone(path)
+            task.cancel()
+            await asyncio.sleep(0)
+            self.assertFalse(task.done())
+            self.assertIn(path, recorder._reserved_output_paths)
+
+            finish_spawn.set()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        self.assertFalse(path.exists())
+        self.assertIn(path, recorder._reserved_output_paths)
+        self.assertIn(path, recorder._session_paths)
+        next_path = _next_session_path(
+            self.root, reserved_paths=recorder._reserved_output_paths,
+        )
+        self.assertNotEqual(next_path, path)
+        recorder._reserved_output_paths.discard(next_path)
 
     async def test_session_toggle_waits_for_recorder_replacement(self) -> None:
         d = self.daemon
@@ -692,3 +809,250 @@ class SessionGameTaggingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reloaded.game_for("Vice_Session_1_Deep-Rock-Galactic"), "Deep Rock Galactic")
         self.assertEqual(reloaded.game_for("Vice_Session_2_Counter-Strike-2"), "Counter-Strike 2")
         self.assertIsNone(reloaded.game_for("Vice_Session_3"))
+
+
+class SessionNameTemplateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def test_all_tokens_and_sanitized_game(self) -> None:
+        with mock.patch("vice.recorder.datetime") as clock:
+            clock.now.return_value = datetime(2026, 11, 15, 9, 5)
+            path = _next_session_path(
+                self.root, "mkv", "Deep Rock Galactic",
+                template="recording_$n_$date_$time_$game",
+            )
+        self.assertEqual(
+            path.name, "recording_1_2026-11-15_0905_Deep-Rock-Galactic.mkv"
+        )
+
+    def test_independent_numbering_with_identical_templates_across_containers(self) -> None:
+        template = "recording_$n"
+        # Legacy custom clips predate the type index.
+        (self.root / "recording_5.mp4").write_bytes(b"legacy clip")
+        clip = _next_clip_path(self.root, template=template)
+        self.assertEqual(clip.name, "recording_6.mp4")
+        clip.touch()
+        session = _next_session_path(self.root, "mkv", template=template)
+        self.assertEqual(session.name, "recording_1.mkv")
+        session.touch()
+        # Reopen the persisted index for every allocation, as after restart.
+        for expected in range(2, 6):
+            session = _next_session_path(self.root, "mkv", template=template)
+            suffix = "_2" if expected == 5 else ""
+            self.assertEqual(session.name, f"recording_{expected}{suffix}.mkv")
+            session.touch()
+        self.assertEqual(_next_clip_path(self.root, template=template).name, "recording_7.mp4")
+        next_session = _next_session_path(self.root, template=template)
+        self.assertEqual(next_session.name, "recording_6_2.mp4")
+        next_session.touch()
+        self.assertEqual(_next_session_path(self.root, template=template).name, "recording_7.mp4")
+        self.assertEqual((self.root / "recording_5.mp4").read_bytes(), b"legacy clip")
+
+    def test_legacy_clip_with_session_default_name_is_ambiguous(self) -> None:
+        from vice import recording_names
+
+        # An old clip may look exactly like a default session. Without stored
+        # identity it must use the documented default-prefix heuristic.
+        legacy = self.root / "Vice_Session_10.mp4"
+        legacy.write_bytes(b"legacy recording")
+        self.assertEqual(recording_names.identify(legacy.name, {}),
+                         ("session", legacy.name))
+        clip = _next_clip_path(self.root, template="Vice_Session_$n")
+        self.assertEqual(clip.name, "Vice_Session_1.mp4")
+        clip.write_bytes(b"new clip")
+        self.assertEqual(_next_clip_path(self.root, template="Vice_Session_$n").name,
+                         "Vice_Session_2.mp4")
+        self.assertEqual(_next_session_path(self.root).name, "Vice_Session_11.mp4")
+        self.assertEqual(legacy.read_bytes(), b"legacy recording")
+
+    def test_distinct_patterns_do_not_share_numbers(self) -> None:
+        (self.root / "clip_8.mp4").touch()
+        session = _next_session_path(self.root, template="session_$n")
+        self.assertEqual(session.name, "session_1.mp4")
+        session.touch()
+        self.assertEqual(_next_clip_path(self.root, template="clip_$n").name, "clip_9.mp4")
+        self.assertEqual(_next_session_path(self.root, template="session_$n").name, "session_2.mp4")
+
+    def test_custom_session_does_not_advance_default_clip_number(self) -> None:
+        session = _next_session_path(self.root, template="Vice_Clip_$n")
+        session.touch()
+        clip = _next_clip_path(self.root)
+        self.assertEqual(clip.name, "Vice_Clip_1_2.mp4")
+        clip.touch()
+        self.assertEqual(_next_clip_path(self.root).name, "Vice_Clip_2.mp4")
+
+    def test_default_reuse_replaces_stale_index_entry(self) -> None:
+        session = _next_session_path(self.root, template="Vice_Clip_$n")
+        session.touch()
+        session.unlink()
+        clip = _next_clip_path(self.root)
+        self.assertEqual(clip.name, "Vice_Clip_1.mp4")
+        clip.touch()
+        self.assertEqual(_next_clip_path(self.root).name, "Vice_Clip_2.mp4")
+
+    def test_corrupt_index_recovers_custom_names_and_preserves_original_bytes(self) -> None:
+        from vice import recording_names
+
+        index = self.root / ".vice-recording-names.json"
+        for damaged in (b"invalid JSON", b"\xff", b"[]"):
+            with self.subTest(damaged=damaged), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                index = root / index.name
+                index.write_bytes(damaged)
+                old = root / "Vice_Session_4.mp4"
+                old.write_bytes(b"original")
+                session = _next_session_path(root, "mkv", template="Vice_Session_$n")
+                self.assertEqual(session.name, "Vice_Session_5.mkv")
+                session.write_bytes(b"session")
+                self.assertEqual(recording_names.load_index(root)[session.name],
+                                 ("session", session.name))
+                self.assertEqual(_next_session_path(root, template="Vice_Session_$n").name,
+                                 "Vice_Session_6.mp4")
+                custom = _next_session_path(root, template="custom_$n")
+                self.assertEqual(custom.name, "custom_1.mp4")
+                custom.touch()
+                self.assertEqual(_next_session_path(root, template="custom_$n").name,
+                                 "custom_2.mp4")
+                self.assertEqual(old.read_bytes(), b"original")
+                backups = list(root.glob(".vice-recording-names-corrupt-*.json"))
+                self.assertEqual(len(backups), 1)
+                self.assertEqual(backups[0].read_bytes(), damaged)
+
+    def test_recovery_retains_valid_entries_without_guessing_unknown_types(self) -> None:
+        from vice import recording_names
+
+        index = self.root / ".vice-recording-names.json"
+        damaged = json.dumps({
+            "recording_5_2.mkv": ["session", "recording_5.mkv"],
+            "recording_8.mp4": ["clip", "recording_8.mp4"],
+            "bad.mp4": ["unknown", "bad.mp4"],
+            "escape.mp4": ["session", "../outside.mp4"],
+        }).encode()
+        index.write_bytes(damaged)
+        for name in ("recording_5_2.mkv", "recording_8.mp4", "recording_3.mp4", "bad.mp4"):
+            (self.root / name).write_bytes(b"original")
+        session = _next_session_path(self.root, template="recording_$n")
+        self.assertEqual(session.name, "recording_6.mp4")
+        session.touch()
+        self.assertEqual(_next_clip_path(self.root, template="recording_$n").name,
+                         "recording_9.mp4")
+        entries = recording_names.load_index(self.root)
+        self.assertEqual(entries["recording_5_2.mkv"], ("session", "recording_5.mkv"))
+        self.assertNotIn("recording_3.mp4", entries)
+        self.assertNotIn("bad.mp4", entries)
+        self.assertNotIn("escape.mp4", entries)
+        backups = list(self.root.glob(".vice-recording-names-corrupt-*.json"))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual(backups[0].read_bytes(), damaged)
+        self.assertEqual((self.root / "recording_5_2.mkv").read_bytes(), b"original")
+
+    def test_recovery_failure_keeps_index_and_excludes_pending_exports(self) -> None:
+        from vice.recorder import OutputReservations
+
+        index = self.root / ".vice-recording-names.json"
+        index.write_text("invalid JSON")
+        reserved = OutputReservations()
+        reserved.reserve_export(self.root / "Vice_Session_99.mp4")
+        reserved.reserve_export(self.root / "Vice_Session_1.mkv")
+        with mock.patch("vice.recording_names.save_index", side_effect=PermissionError("read only")):
+            session = _next_session_path(self.root, template="session_$n", reserved_paths=reserved)
+        self.assertEqual(session.name, "Vice_Session_2.mp4")
+        self.assertEqual(index.read_text(), "invalid JSON")
+        self.assertIn(session, reserved)
+        backups = list(self.root.glob(".vice-recording-names-corrupt-*.json"))
+        self.assertTrue(backups)
+        self.assertTrue(all(backup.read_text() == "invalid JSON" for backup in backups))
+
+    def test_index_backup_failure_prevents_replacement(self) -> None:
+        index = self.root / ".vice-recording-names.json"
+        index.write_bytes(b"damaged")
+        with mock.patch("vice.recording_names._preserve_damaged_index",
+                        side_effect=PermissionError("backup unavailable")), \
+             mock.patch("vice.recording_names.save_index") as save:
+            self.assertEqual(_next_clip_path(self.root, template="custom_$n").name,
+                             "Vice_Clip_1.mp4")
+            save.assert_not_called()
+        self.assertEqual(index.read_bytes(), b"damaged")
+
+    def test_index_recovery_preserves_rename_and_copy_identity(self) -> None:
+        from vice import recording_names
+
+        original = self.root / "custom_3.mp4"
+        original.write_bytes(b"original")
+        index = self.root / ".vice-recording-names.json"
+        index.write_text(json.dumps({
+            original.name: ["session", original.name],
+            "bad.mp4": ["unknown", "bad.mp4"],
+        }))
+        moved = self.root / "custom_7.mp4"
+        original.rename(moved)
+        recording_names.renamed(original, moved)
+        copy = self.root / "Vice_Session_8.mp4"
+        copy.write_bytes(b"copy")
+        recording_names.copied_clip(copy)
+        self.assertEqual(recording_names.load_index(self.root), {
+            moved.name: ("session", moved.name),
+            copy.name: ("clip", copy.name),
+        })
+        self.assertEqual(_next_session_path(self.root, template="custom_$n").name,
+                         "custom_8.mp4")
+        self.assertEqual(_next_session_path(self.root).name, "Vice_Session_1.mp4")
+        moved.unlink()
+        recording_names.deleted(moved)
+        self.assertNotIn(moved.name, recording_names.load_index(self.root))
+
+    def test_index_symlink_is_not_followed_or_replaced(self) -> None:
+        with tempfile.TemporaryDirectory() as outside:
+            target = Path(outside) / "metadata.json"
+            target.write_text("invalid JSON")
+            index = self.root / ".vice-recording-names.json"
+            index.symlink_to(target)
+            self.assertEqual(_next_session_path(self.root, template="session_$n").name,
+                             "Vice_Session_1.mp4")
+            self.assertTrue(index.is_symlink())
+            self.assertEqual(target.read_text(), "invalid JSON")
+            self.assertEqual(list(self.root.glob(".vice-recording-names-corrupt-*.json")), [])
+
+    def test_rename_and_delete_preserve_session_numbering(self) -> None:
+        from vice import recording_names
+
+        template = "recording_$n"
+        path = _next_session_path(self.root, template=template)
+        path.touch()
+        moved = self.root / "recording_10.mp4"
+        path.rename(moved)
+        recording_names.renamed(path, moved)
+        self.assertEqual(_next_clip_path(self.root, template=template).name, "recording_1.mp4")
+        self.assertEqual(_next_session_path(self.root, template=template).name, "recording_11.mp4")
+        moved.unlink()
+        recording_names.deleted(moved)
+        self.assertEqual(_next_session_path(self.root, template=template).name, "recording_1.mp4")
+
+    def test_collision_keeps_existing_file(self) -> None:
+        existing = _next_clip_path(self.root, template="recording")
+        existing.write_bytes(b"original")
+        path = _next_session_path(self.root, template="recording")
+        self.assertEqual(path.name, "recording_2.mp4")
+        self.assertFalse(path.exists())
+        self.assertEqual(existing.read_bytes(), b"original")
+
+    def test_empty_and_unusable_templates_keep_session_default(self) -> None:
+        (self.root / "Vice_Session_4.mkv").touch()
+        for template in ("", "   ", "$game", "/\\"):
+            with self.subTest(template=template):
+                self.assertEqual(
+                    _next_session_path(self.root, template=template).name,
+                    "Vice_Session_5.mp4",
+                )
+        self.assertEqual(
+            _next_session_path(self.root, tag="Deep Rock Galactic").name,
+            "Vice_Session_5_Deep-Rock-Galactic.mp4",
+        )
+
+    def test_template_cannot_escape_output_directory(self) -> None:
+        path = _next_session_path(self.root, template="../../recording_$n")
+        self.assertEqual(path.parent, self.root)
+        self.assertEqual(path.name, "recording_1.mp4")
