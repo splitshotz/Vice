@@ -1,4 +1,4 @@
-import {createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {useEffect, useState, type ReactNode} from 'react';
 
 import {api} from '../lib/api';
 import {IS_NATIVE, keepRunning, quitVice} from '../lib/env';
@@ -9,7 +9,7 @@ import {UpdateNotice} from './UpdateNotice';
 import {IconMinimize, IconPower} from './Icons';
 import {useStore} from '../state/store';
 import {SideNav} from './SideNav';
-import {StatusIsland} from './StatusIsland';
+import {StatusBar} from './StatusBar';
 import {Banners} from './Banners';
 import {t} from '../lib/i18n';
 
@@ -24,45 +24,13 @@ const MELT = 32;
  * navigation collapses to a rail and the melt is dropped, because there is no
  * longer a wide side for the curve to melt into.
  */
-/*
- * Home's three arrangements, by the content width left after the frame's own
- * padding. Wide adds the Images panel beside the fixed 1180 column. Rail comes
- * once there is room for three thumbnail columns and a quick-settings rail as
- * well (1180 + 760 + 380, plus two gaps), and moves the quick settings out to it.
- */
-const WIDE_HOME = 1580;
-const RAIL_HOME = 2368;
-
-export type HomeLayout = 'narrow' | 'wide' | 'rail';
-const HomeLayoutContext = createContext<HomeLayout>('narrow');
-export const useHomeLayout = () => useContext(HomeLayoutContext);
-
 export function AppFrame({children}: {children: ReactNode}) {
   const {state} = useStore();
-  // Both of these screens have their own controls in the bottom right.
   const quitHidden = state.view === 'editor' || state.view === 'settings';
   const [tutorial, setTutorial] = useState(false);
   const [updateOpen, setUpdateOpen] = useState(false);
   const [whatsNew, setWhatsNew] = useState<string | null>(null);
   const version = state.status.version;
-  const contentRef = useRef<HTMLDivElement>(null);
-  const [homeLayout, setHomeLayout] = useState<HomeLayout>('narrow');
-
-  useLayoutEffect(() => {
-    const content = contentRef.current;
-    if (!content || state.view !== 'home') return;
-    const measure = () => {
-      const style = getComputedStyle(content);
-      // Exclude padding, but not the scrollbar: hiding it must not move the breakpoint.
-      const width = content.offsetWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      setHomeLayout(width >= RAIL_HOME ? 'rail' : width >= WIDE_HOME ? 'wide' : 'narrow');
-    };
-    const observer = new ResizeObserver(measure);
-    observer.observe(content);
-    measure();
-    return () => observer.disconnect();
-  }, [state.view]);
-
   // First run only. The flag is kept on the daemon as well as locally,
   // because the native window's localStorage does not survive a restart on
   // every QtWebEngine build, which made the tutorial reappear every launch.
@@ -127,15 +95,16 @@ export function AppFrame({children}: {children: ReactNode}) {
         onShowWhatsNew={notedVersion ? () => setWhatsNew(notedVersion) : undefined}
       />
       <Melt />
-      <div className="frame-content" ref={contentRef}
-        data-home-wide={state.view === 'home' && homeLayout !== 'narrow' || undefined}
-        data-home-rail={state.view === 'home' && homeLayout === 'rail' || undefined}
-        data-native={IS_NATIVE || undefined}>
-        <Banners />
-        <HomeLayoutContext.Provider value={homeLayout}>{children}</HomeLayoutContext.Provider>
+      <div className="frame-main">
+        <div className="frame-content">
+          <Banners />
+          {children}
+        </div>
+        <footer className="frame-footer">
+          <StatusBar />
+          {IS_NATIVE && !quitHidden ? <QuitRow /> : null}
+        </footer>
       </div>
-      <StatusIsland />
-      {IS_NATIVE ? <QuitRow hidden={quitHidden} /> : null}
       <Tutorial open={tutorial} onClose={() => setTutorial(false)} />
       <UpdateNotice forceOpen={updateOpen} onClose={() => setUpdateOpen(false)} />
       <WhatsNew version={whatsNew} open={whatsNew !== null} onClose={closeWhatsNew} />
@@ -197,9 +166,9 @@ function MeltArc() {
  * Native only. Closing the window leaves the daemon recording, which is the
  * point, so the two outcomes are named rather than left to a close button.
  */
-function QuitRow({hidden}: {hidden: boolean}) {
+function QuitRow() {
   return (
-    <div className="quit-row" data-hidden={hidden || undefined} aria-hidden={hidden}>
+    <div className="quit-row">
       <button type="button" className="quit-btn" onClick={keepRunning}>
         <IconMinimize size={14} />
         <span>{t('frame.minimize')}</span>

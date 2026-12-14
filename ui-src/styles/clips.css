@@ -69,6 +69,17 @@
 
 /* ── card actions ───────────────────────────────────────────────── */
 
+.clip-card:not(.image-card) .clip-name {
+  width: 100%;
+}
+
+.clip-card .clip-name:focus-visible {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
 .clip-actions {
   display: flex;
   gap: 4px;
@@ -162,6 +173,25 @@
   background: var(--color-background-popover);
   box-shadow: var(--shadow-high);
   animation: ctx-in var(--duration-fast) var(--ease-standard);
+  overscroll-behavior: contain;
+}
+
+.ctx-menu:has(.ctx-group) {
+  display: flex;
+  flex-direction: column;
+  max-height: min(80vh, calc(100vh - var(--spacing-4)));
+  max-width: min(400px, calc(100vw - var(--spacing-4)));
+  overflow-wrap: anywhere;
+}
+
+.ctx-menu > :not(.ctx-group) {
+  flex: none;
+}
+
+.ctx-group {
+  min-height: 44px;
+  max-height: 25vh;
+  overflow-y: auto;
   overscroll-behavior: contain;
 }
 

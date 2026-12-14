@@ -7,6 +7,7 @@ import {api} from '../lib/api';
 import {H264_SUPPORTED} from '../lib/env';
 import {clipNeedsProxy, playbackUrl} from '../lib/playback';
 import {t} from '../lib/i18n';
+import {IconChevronDown} from './Icons';
 import {InlineRename} from './InlineRename';
 
 /**
@@ -184,6 +185,10 @@ export function ClipCard({
         ) : (
           <h3
             className="clip-name"
+            tabIndex={0}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && actions.onRename) setRenamingHere(true);
+            }}
             title={t('card.renameHint', {name: clipTitle(clip)})}
             onDoubleClick={() => actions.onRename && setRenamingHere(true)}>
             {clipTitle(clip)}
@@ -218,12 +223,19 @@ export function ClipCard({
               </IconButton>
             ) : null}
             {actions.onShare ? (
-              <IconButton
-                label={actions.shareLabel ?? t('card.share')}
-                onClick={() => actions.onShare?.(clip)}
-                onContextMenu={actions.onShareMenu ? () => actions.onShareMenu?.(clip) : undefined}>
-                <LinkGlyph />
-              </IconButton>
+              <span className="share-actions">
+                <IconButton
+                  label={actions.shareLabel ?? t('card.share')}
+                  onClick={() => actions.onShare?.(clip)}
+                  onContextMenu={actions.onShareMenu ? () => actions.onShareMenu?.(clip) : undefined}>
+                  <LinkGlyph />
+                </IconButton>
+                {actions.onShareMenu ? (
+                  <IconButton label={t('viewer.shareTitle')} onClick={() => actions.onShareMenu?.(clip)}>
+                    <IconChevronDown />
+                  </IconButton>
+                ) : null}
+              </span>
             ) : null}
             {actions.onReveal ? (
               <IconButton label={t('card.reveal')} onClick={() => actions.onReveal?.(clip)}>

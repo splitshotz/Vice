@@ -2,7 +2,6 @@ import {useEffect, useRef, useState} from 'react';
 
 import {api} from '../lib/api';
 import {useEscape} from '../lib/escape';
-import {formatDuration} from '../lib/format';
 import {
   clipNeedsProxy,
   playQuietly,
@@ -306,16 +305,16 @@ export function TrimModal({
 
           <div className="trim-readout">
             <span>
-              {t('trim.in')} <b className="mono">{formatDuration(selection.start, true)}</b>
+              {t('trim.in')} <b className="mono">{timecode(selection.start)}</b>
             </span>
             <span>
               {t('trim.duration')}{' '}
               <b className="mono trim-readout-dur">
-                {formatDuration(Math.max(0, selection.end - selection.start), true)}
+                {timecode(Math.max(0, selection.end - selection.start))}
               </b>
             </span>
             <span>
-              {t('trim.out')} <b className="mono">{formatDuration(selection.end, true)}</b>
+              {t('trim.out')} <b className="mono">{timecode(selection.end)}</b>
             </span>
           </div>
 
@@ -350,11 +349,6 @@ export function TrimModal({
               aria-label={t('trim.endOfSelection')}
               onPointerDown={beginDrag('end')}
             />
-          </div>
-
-          <div className="trim-tc mono">
-            <span>start {timecode(selection.start)}</span>
-            <span>end {timecode(selection.end)}</span>
           </div>
         </div>
 

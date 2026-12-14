@@ -311,8 +311,8 @@ class UICopyTests(unittest.TestCase):
         self.assertIn("Double-tap to start or stop a full recording", tutorial["sessionHelp"])
         self.assertIn("highlight", tutorial["sessionHelp"])
         self.assertIn("trim the best moment", tutorial["reviewHelp"])
-        self.assertIn("Vice keeps recording", tutorial["backgroundHelp"])
-        self.assertIn("Discord Rich Presence is on", tutorial["backgroundHelp"])
+        self.assertIn("Vice keeps recording", tutorial["keepRecording"])
+        self.assertIn("Discord Rich Presence is on", tutorial["presence"])
 
     def test_discord_copy_does_not_say_off_by_default(self) -> None:
         # DiscordConfig.enabled defaults to True.
@@ -366,9 +366,24 @@ class SettingsCoverageTests(unittest.TestCase):
             "sharing",
             "discord",
             "appearance",
-            "advanced",
+            "overlay",
         ):
             self.assertIn(f"'{section}'", self.settings, f"the {section} section is missing")
+            self.assertIn(f'id="{section}"', self.settings)
+
+    def test_recorder_arguments_and_updates_remain_available(self) -> None:
+        recording = self.settings.split('id="recording"', 1)[1].split("</Card>", 1)[0]
+        appearance = self.settings.split('id="appearance"', 1)[1].split("</Card>", 1)[0]
+        self.assertIn("value={draft.gsrArgs}", recording)
+        self.assertIn("checked={draft.checkForUpdates}", appearance)
+
+    def test_session_filename_is_below_clip_filename_in_storage(self) -> None:
+        storage = self.settings.split('id="storage"', 1)[1].split("</Card>", 1)[0]
+        filenames = storage.split("title={t('preferences.filename')}", 1)[1].split("</Fold>", 1)[0]
+        self.assertLess(filenames.index("value={draft.clipNameTemplate}"),
+                        filenames.index("value={draft.sessionNameTemplate}"))
+        self.assertIn("note={sessionNameNote(draft)}", filenames)
+        self.assertIn("draft.sessionNameTemplate.trim()", filenames)
 
     def test_every_config_key_the_daemon_reads_is_written(self) -> None:
         for key in (

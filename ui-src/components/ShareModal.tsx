@@ -96,7 +96,9 @@ export function ShareModal({
       <div className="share-sheet">
         <div className="share-link-row">
           <div className="share-link-head">
-            <span className="share-label">{t('viewer.shareHighQuality')}</span>
+            <span className="share-label">
+              {link ? (shown.share_is_public ? t('viewer.publicAccess') : t('viewer.localAccess')) : null}
+            </span>
             {link ? (
               <button
                 type="button"
@@ -114,10 +116,11 @@ export function ShareModal({
           {link ? (
             <button
               type="button"
-              className="share-link mono"
-              title={t('viewer.shareCopyHint')}
+              className="share-link"
+              title={link}
               onClick={() => onCopyLink(shown)}>
-              {link}
+              <span className="mono">{link}</span>
+              <span className="btn btn-sm">{t('viewer.copyLink')}</span>
             </button>
           ) : (
             <p className="share-nolink">{t('viewer.shareNoLink')}</p>
@@ -137,7 +140,7 @@ export function ShareModal({
           {shown.duration ? (
             <span className="share-drag-time mono">{formatDuration(shown.duration)}</span>
           ) : null}
-          {copy ? null : <span className="share-drag-veil">{t('viewer.sharePreparing')}</span>}
+          {copy || failed ? null : <span className="share-drag-veil">{t('viewer.sharePreparing')}</span>}
         </div>
 
         <div className="share-drag-copy">
@@ -158,7 +161,7 @@ export function ShareModal({
           className="btn btn-sm share-copy-file"
           disabled={!copy}
           onClick={() => onCopyFile(shown)}>
-          {t('viewer.shareCopyFile')}
+          {t('card.copyForDiscord')}
         </button>
       </div>
     </Modal>

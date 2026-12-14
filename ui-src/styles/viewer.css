@@ -730,7 +730,7 @@ kbd {
   color: var(--color-text-primary);
 }
 
-.trim-readout-dur {
+.trim-readout .trim-readout-dur {
   color: var(--color-text-accent);
 }
 
@@ -801,14 +801,6 @@ kbd {
 .trim-handle:focus-visible {
   outline: 2px solid var(--color-text-primary);
   outline-offset: 2px;
-}
-
-.trim-tc {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--spacing-3);
-  font-size: 11px;
-  color: var(--color-text-disabled);
 }
 
 .trim-foot {
@@ -971,25 +963,45 @@ kbd {
   color: var(--color-text-secondary);
 }
 
+.share-actions {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.share-actions button:first-child:not(:only-child) {
+  border-end-end-radius: 4px;
+  border-start-end-radius: 4px;
+}
+
+.share-actions button + button {
+  border-start-start-radius: 4px;
+  border-end-start-radius: 4px;
+  padding-inline: 0;
+  width: 26px;
+}
+
 .share-link {
-  width: 100%;
-  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-3);
+  padding: 0;
   border: none;
-  border-radius: var(--radius-element);
-  background: var(--recessed);
-  color: var(--color-text-primary);
-  font-family: var(--font-family-code);
-  font-size: 12.5px;
+  background: none;
   text-align: left;
+  color: var(--color-text-primary);
+  cursor: pointer;
+}
+
+.share-link .mono {
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-standard);
+  font-size: 12.5px;
 }
 
-.share-link:hover {
-  background: var(--control-hover);
+.share-link:hover .mono {
+  text-decoration: underline;
 }
 
 .share-link:focus-visible {

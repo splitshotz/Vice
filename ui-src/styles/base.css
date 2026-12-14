@@ -147,18 +147,12 @@ body {
   }
 }
 
-/* The ambient wash. What is left of the old drifting glow orbs: one static,
-   accent-derived radial that sits behind everything and never animates, so
-   there is nothing here for the effects probe to measure. */
 .vice-ambient {
   position: fixed;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background:
-    radial-gradient(120% 90% at 50% 0%, var(--vice-ambient) 0%, transparent 62%),
-    var(--vice-bg);
-  opacity: 0.72;
+  background: var(--vice-bg);
 }
 
 .vice-app {
@@ -321,12 +315,6 @@ body {
   background: transparent;
 }
 
-/* Reduced effects: the ambient wash goes and motion is cut to what is needed
-   to show a state change, on the machines the probe found cannot afford it. */
-.perf-low .vice-ambient {
-  display: none;
-}
-
 .perf-low *,
 .perf-low *::before,
 .perf-low *::after {
@@ -358,9 +346,7 @@ body {
   }
 }
 
-.frame-content > .home,
 .frame-content > .clips,
-.frame-content > .settings,
 .frame-content > .editor,
 .frame-content > .about {
   animation: rise-in var(--duration-medium) var(--ease-standard) backwards;
@@ -370,24 +356,24 @@ body {
    which the delay would be longer than anyone waits to see the grid. */
 .clip-grid > *,
 .clip-row > *,
-.tiles > .tile-row > *,
+.tiles > *,
 .playlist-row > * {
   animation: rise-in var(--duration-medium) var(--ease-standard) backwards;
 }
 
 .clip-grid > :nth-child(1),
 .clip-row > :nth-child(1),
-.tiles > .tile-row > :nth-child(1) {
+.tiles > :nth-child(1) {
   animation-delay: 0ms;
 }
 .clip-grid > :nth-child(2),
 .clip-row > :nth-child(2),
-.tiles > .tile-row > :nth-child(2) {
+.tiles > :nth-child(2) {
   animation-delay: 25ms;
 }
 .clip-grid > :nth-child(3),
 .clip-row > :nth-child(3),
-.tiles > .tile-row > :nth-child(3) {
+.tiles > :nth-child(3) {
   animation-delay: 50ms;
 }
 .clip-grid > :nth-child(4),
@@ -411,23 +397,10 @@ body {
   animation-delay: 175ms;
 }
 
-/* The settings cards come in as a column, which reads as the page settling
-   rather than eight separate arrivals. */
-.settings-body > .settings-card {
-  animation: rise-in var(--duration-medium) var(--ease-standard) backwards;
-}
-.settings-body > .settings-card:nth-child(2) {
-  animation-delay: 30ms;
-}
-.settings-body > .settings-card:nth-child(n + 3) {
-  animation-delay: 60ms;
-}
-
 .perf-low .frame-content > *,
 .perf-low .clip-grid > *,
 .perf-low .clip-row > *,
-.perf-low .tiles > .tile-row > *,
-.perf-low .playlist-row > *,
-.perf-low .settings-body > .settings-card {
+.perf-low .tiles > *,
+.perf-low .playlist-row > * {
   animation: none;
 }

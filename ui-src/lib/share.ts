@@ -1,7 +1,7 @@
 import {api} from './api';
 import {copyToClipboard} from './clipboard';
 import type {Clip} from './types';
-import type {IslandEvent} from '../state/store';
+import type {StatusEvent} from '../state/store';
 import {t} from './i18n';
 
 /**
@@ -14,7 +14,7 @@ import {t} from './i18n';
  */
 export async function copyShareLink(
   clip: Clip,
-  notify: (event: Omit<IslandEvent, 'id'>) => void,
+  notify: (event: Omit<StatusEvent, 'id'>) => void,
   onManualCopy: (url: string) => void,
 ): Promise<void> {
   if (!clip.share_url) {
@@ -51,7 +51,7 @@ export async function copyShareLink(
 export async function shareClip(
   clip: Clip,
   discordFile: boolean,
-  notify: (event: Omit<IslandEvent, 'id'>) => void,
+  notify: (event: Omit<StatusEvent, 'id'>) => void,
   onManualCopy: (url: string) => void,
 ): Promise<void> {
   if (!discordFile) {

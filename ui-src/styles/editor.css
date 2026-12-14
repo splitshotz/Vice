@@ -1146,7 +1146,38 @@
   word-break: break-all;
 }
 
+.ed-transport .ed-library-toggle {
+  display: none;
+}
+
 @media (max-width: 900px) {
+  .ed-preview {
+    /* Video layers must stay behind the open library. */
+    isolation: isolate;
+  }
+
+  .ed-transport .ed-library-toggle {
+    display: inline-flex;
+  }
+
+  .ed-top {
+    position: relative;
+  }
+
+  .ed-library[data-open] {
+    position: absolute;
+    z-index: 5;
+    inset: 0 auto 64px 0;
+    width: min(324px, 100%);
+    display: flex;
+    overflow-y: auto;
+    background: var(--raised);
+  }
+
+  .ed-library .ed-lib-scroll {
+    min-height: 100px;
+  }
+
   .ed-top {
     grid-template-columns: 1fr;
   }
