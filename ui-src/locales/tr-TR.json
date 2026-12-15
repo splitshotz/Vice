@@ -117,7 +117,11 @@
     "copyLinkBody": "Panoya erişilemedi, kendin kopyalaman için link.",
     "restartTitle": "Bitirmek için Vice'ı yeniden başlatın",
     "restartBody": "That setting is saved. It takes effect when Vice restarts.",
-    "gotIt": "Anlaşıldı"
+    "gotIt": "Anlaşıldı",
+    "saveLast": "Save last {duration}",
+    "sessions": "Sessions",
+    "noHighlights": "Press {hotkey} outside a session to save a short clip.",
+    "sessionKey": "Double-tap {key} for a session"
   },
   "card": {
     "unreadable": "Unreadable",
@@ -344,7 +348,10 @@
     "shrink": "Back to normal size",
     "expandHint": "Fill the window (F, or double-click)",
     "shrinkHint": "Back to normal size (F, or Esc)",
-    "game": "Oyun"
+    "game": "Oyun",
+    "copyLink": "Copy link",
+    "localAccess": "Only on this network",
+    "publicAccess": "Anyone with the link"
   },
   "trim": {
     "saved": "Klip kırpıldı ve kaydedildi",
@@ -456,7 +463,16 @@
     "badgeRec": "Rec",
     "gameCaptureTitle": "Record only the game",
     "gameCaptureHelp": "Records just the game's window, so Discord and other windows stay out of your clips.",
-    "shareDiscordTitle": "Share copies a Discord file"
+    "shareDiscordTitle": "Share copies a Discord file",
+    "held": "Vice keeps the last {buffer} in the buffer.",
+    "copiesFile": "Share copies a file sized for Discord.",
+    "copiesLink": "Share copies a link to the clip.",
+    "shareOptions": "Use the arrow beside Share for both choices.",
+    "browserLink": "Anyone with access can play the clip in a browser.",
+    "reach": "Links work on your network unless you enable Public link in Settings.",
+    "keepRecording": "Vice keeps recording when you close the window.",
+    "badgeDiscord": "App",
+    "presence": "Discord Rich Presence is on by default. Turn it off in Settings under Discord."
   },
   "gsrSetup": {
     "eyebrow": "One more step",
@@ -677,7 +693,8 @@
     "exportSummary": "{seconds}s · {format} into {path}",
     "exportFormatDiscord": "Discord-optimized (under {mb} MB)",
     "exportFormatDefault": "H.264 and AAC",
-    "exportFolderUnpicked": "a folder you pick"
+    "exportFolderUnpicked": "a folder you pick",
+    "addFromLibrary": "Double-click a clip in Library to add it to the timeline."
   },
   "settings": {
     "title": "Settings",
@@ -806,6 +823,7 @@
     "desktopSourceIsMic": "This is a microphone input, so clips would have no desktop audio. Pick one under Desktop audio instead.",
     "desktopSourceMissing": "That source is not listed right now. It is still saved and will be passed to the recorder.",
     "desktopSourceHelp": "Choose what the recorder captures as desktop audio.",
+    "desktopSourceUnused": "Not used while separate audio tracks are set. Add this source as a track below.",
     "sourceLoadFailed": "Could not load audio sources.",
     "defaultOutput": "Default output",
     "defaultInput": "Default input",
@@ -875,6 +893,9 @@
     "clipKey": "Clip key",
     "clipKeyHelp": "Click, then press a key or a combo like Alt+F9. Escape cancels.",
     "hotkeysUnavailable": "Vice cannot read your keyboard right now, so no hotkey will fire. Adding your user to the input group and logging back in usually fixes it.",
+    "inputGroupFix": "Add your user to the input group, then restart your computer.",
+    "inputGroupFixBazzite": "In Bazzite Portal, open Tweak System and add input to your user groups, then restart your computer.",
+    "inputGroupFixFedoraAtomic": "Copy the input line from /usr/lib/group into /etc/group, add your user to the input group, then restart your computer.",
     "keyUnsupported": "That key cannot be bound, try another",
     "clipKeyNow": "Clip key is now {key}",
     "errSaveKey": "The key was captured but not saved",
@@ -967,6 +988,52 @@
     "title": "What's new in Vice {version}",
     "close": "Got it",
     "thanks": "Thanks to {names} for their work on this release.",
+    "v2_21_1": {
+      "home": {
+        "title": "Home puts your clips first",
+        "body": "Your latest clip leads Home, with recent clips beside it and quick settings in one row underneath. Playlists, sessions and images share the space below."
+      },
+      "settings": {
+        "title": "Tidier Settings",
+        "body": "Settings shows one section at a time, and options you rarely change sit in groups you can open. Nothing was taken out."
+      },
+      "notices": {
+        "title": "No more bar along the bottom",
+        "body": "Saving, errors and the session timer show at the bottom of the window only while there is something to say."
+      },
+      "share": {
+        "title": "Share options in reach",
+        "body": "The Share button has its own arrow for the share sheet, and long playlist menus scroll so Delete stays in view."
+      }
+    },
+    "v2_21_0": {
+      "home": {
+        "title": "Home puts your clips first",
+        "body": "Your latest clip leads Home, with recent clips beside it and quick settings in one row underneath. Playlists, sessions and images share the space below."
+      },
+      "settings": {
+        "title": "Tidier Settings",
+        "body": "Settings shows one section at a time, and options you rarely change sit in groups you can open. Nothing was taken out."
+      },
+      "statusBar": {
+        "title": "Status along the bottom",
+        "body": "Recording state, the session timer and notices now sit in a bar at the bottom of the window, so a saved clip or an error no longer hides the timer."
+      },
+      "share": {
+        "title": "Share options in reach",
+        "body": "The Share button has its own arrow for the share sheet, and long playlist menus scroll so Delete stays in view."
+      }
+    },
+    "v2_20_0": {
+      "languages": {
+        "title": "Spanish, Turkish and Polish",
+        "body": "Pick a language under Settings, Appearance. Turkish and Polish are just started, so most of their text is still English."
+      },
+      "nitro": {
+        "title": "1 GB for Nitro",
+        "body": "Discord raised Nitro uploads to 1 GB, and the Nitro size for Discord copies follows."
+      }
+    },
     "v2_19_0": {
       "soundTest": {
         "title": "Test your own sounds",
@@ -1096,5 +1163,64 @@
     "label": "Sounds",
     "classic": "Classic",
     "futuristic": "Futuristic"
+  },
+  "preferences": {
+    "target": "Capture area",
+    "video": "Video quality",
+    "encoder": "Format and encoder",
+    "engine": "Recorder options",
+    "desktop": "Desktop",
+    "mic": "Microphone",
+    "compat": "Microphone compatibility",
+    "tracks": "Separate audio tracks",
+    "notifications": "Notification sounds",
+    "customSounds": "Custom sounds",
+    "bind": "Shortcuts",
+    "ignore": "App exceptions",
+    "voice": "Voice commands",
+    "location": "Save locations",
+    "tags": "Game detection",
+    "filename": "File naming",
+    "games": "Custom games",
+    "network": "Network",
+    "links": "Share action",
+    "presence": "Rich Presence",
+    "branding": "Custom branding",
+    "keyboard": "Keyboard overlay",
+    "showKeys": "Choose keys",
+    "window": "Window",
+    "preview": "Preview options",
+    "updates": "Updates",
+    "colours": "Language and colours",
+    "summary": "Recording changes restart the buffer.",
+    "instant": "Saves now",
+    "automatic": "Auto",
+    "standard": "Default",
+    "saved": "Custom",
+    "audioNote": "Changing audio capture restarts the buffer.",
+    "port": "Restart Vice to apply changes to Public link or the port.",
+    "clipTip": "How much to save when you press {key}.",
+    "bufferTip": "Keep at least as much as your longest clip.",
+    "captureTip": "Keep other windows out of the recording.",
+    "mouseTip": "Switching monitors restarts the buffer.",
+    "monoTip": "Use this if your voice only plays on one side.",
+    "sharingTip": "Copy a file instead of a link.",
+    "windowRestart": "Takes effect the next time you open Vice.",
+    "history": "Clip and buffer length",
+    "voiceTip": "Say “Vice, clip that” to save a clip.",
+    "soundTip": "Use a different sound for each event.",
+    "overTip": "Save the overlay with each clip.",
+    "sessionTip": "Double-tap the clip key to start or stop a session.",
+    "effectsTip": "Auto reduces effects when the app slows down.",
+    "trackCount": {
+      "one": "{count} track",
+      "other": "{count} tracks"
+    },
+    "itemCount": {
+      "one": "{count} set",
+      "other": "{count} set"
+    },
+    "bits": "bit",
+    "manual": "Manual check"
   }
 }
