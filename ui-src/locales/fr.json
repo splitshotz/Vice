@@ -33,7 +33,7 @@
     "newPlaylist": "Nouvelle playlist",
     "saveClip": "Enregistrer un clip",
     "hotkeysUnavailableTitle": "Les raccourcis globaux ne sont pas disponibles.",
-    "hotkeysUnavailableBody": "Vice ne peut pas lire ton clavier, donc {hotkey} n'enregistrera pas de clip. Le bouton Enregistrer un clip ci-dessus fonctionne toujours. Ajouter ton utilisateur au groupe input puis te reconnecter règle généralement le problème.",
+    "hotkeysUnavailableBody": "Vice ne peut pas lire ton clavier, donc {hotkey} n'enregistrera pas de clip. Le bouton Enregistrer un clip ci-dessus fonctionne toujours. {fix}",
     "emptySearch": "Aucun résultat pour « {query} ».",
     "emptyPlaylist": "Cette playlist est vide. Glisse un clip dessus, ou fais un clic droit sur un clip pour l'y ajouter.",
     "emptyLibrary": "Aucun clip pour l'instant. Appuie sur {hotkey} pour enregistrer les {duration} dernières secondes.",
@@ -109,6 +109,10 @@
     "restartTitle": "Redémarre Vice pour terminer",
     "restartBody": "Ce réglage est enregistré, mais il ne prend effet qu'au redémarrage du daemon.",
     "gotIt": "Compris",
+    "saveLast": "Enregistrer les dernières {duration}",
+    "sessions": "Sessions",
+    "noHighlights": "Appuie sur {hotkey} en dehors d'une session pour enregistrer un clip court.",
+    "sessionKey": "Double-appui sur {key} pour une session",
     "gameCapture": "Capture du jeu",
     "gameCaptureUnsupported": "Nécessite gpu-screen-recorder",
     "gameCaptureNeedsX11": "Nécessite une session X11",
@@ -161,7 +165,16 @@
     "discordPreparing": "Création d'une copie adaptée à Discord",
     "discordCopied": "Copié pour Discord",
     "discordCopiedDetail": "Colle-la dans un message Discord.",
-    "errDiscordCopy": "Impossible de copier le clip pour Discord"
+    "errDiscordCopy": "Impossible de copier le clip pour Discord",
+    "setGame": "Définir le jeu",
+    "previewPrepare": "Préparer l'aperçu",
+    "previewWorking": "Préparation de l'aperçu"
+  },
+  "gameTag": {
+    "title": "Jeu de {name}",
+    "label": "Jeu",
+    "help": "Choisis un jeu de ta bibliothèque ou saisis n'importe quel nom. Laisse vide pour retirer l'étiquette.",
+    "errSave": "Impossible de définir le jeu"
   },
   "playlistModal": {
     "editTitle": "Modifier la playlist",
@@ -318,6 +331,10 @@
     "shrink": "Revenir à la taille normale",
     "expandHint": "Remplir la fenêtre (F, ou double-clic)",
     "shrinkHint": "Revenir à la taille normale (F, ou Échap)",
+    "game": "Jeu",
+    "copyLink": "Copier le lien",
+    "localAccess": "Uniquement sur ce réseau",
+    "publicAccess": "Toute personne disposant du lien",
     "shareTitle": "Partager ce clip",
     "keys": "Touches",
     "keysAria": "Touches utilisées pendant le clip",
@@ -329,6 +346,11 @@
     "shareDragHint": "Glisse ce clip dans n'importe quelle conversation Discord pour l'envoyer",
     "sharePreparing": "Création d'une copie adaptée à Discord…",
     "shareDragFailed": "Impossible de préparer la copie pour Discord",
+    "shareNewLink": "Nouveau lien",
+    "shareNewLinkConfirm": "Désactiver l'ancien lien ?",
+    "shareNewLinkDone": "Nouveau lien prêt",
+    "shareNewLinkDoneDetail": "L'ancien lien ne fonctionne plus.",
+    "errShareNewLink": "Impossible de créer un nouveau lien",
     "shareDiscordSize": "Prêt pour Discord · {size}"
   },
   "trim": {
@@ -441,7 +463,16 @@
     "badgeRec": "Enr.",
     "gameCaptureTitle": "Enregistrer uniquement le jeu",
     "gameCaptureHelp": "La capture de jeu enregistre uniquement la fenêtre du jeu, afin que Discord et les autres fenêtres n'apparaissent pas dans tes clips. Désactivée, elle enregistre l'écran entier. Tu peux la modifier à tout moment depuis les réglages rapides.",
-    "shareDiscordTitle": "Partager crée un fichier Discord"
+    "shareDiscordTitle": "Partager crée un fichier Discord",
+    "held": "Vice garde les dernières {buffer} dans le tampon.",
+    "copiesFile": "Partager copie un fichier à la bonne taille pour Discord.",
+    "copiesLink": "Partager copie un lien vers le clip.",
+    "shareOptions": "Utilise la flèche à côté de Partager pour accéder aux deux choix.",
+    "browserLink": "Toute personne y ayant accès peut lire le clip dans un navigateur.",
+    "reach": "Les liens fonctionnent sur ton réseau, sauf si tu actives Lien public dans Réglages.",
+    "keepRecording": "Vice continue d'enregistrer quand tu fermes la fenêtre.",
+    "badgeDiscord": "App",
+    "presence": "Discord Rich Presence est activé par défaut. Désactive-le dans Réglages, sous Discord."
   },
   "gsrSetup": {
     "eyebrow": "Encore une étape",
@@ -481,7 +512,8 @@
     "previewPrimary": "Enregistrer un clip",
     "previewQuiet": "Découper",
     "previewChip": "Deadlock",
-    "lowContrast": "Cette couleur ne laisse pas assez de contraste pour lire confortablement. Vice a éclairci l'accent autant que possible ; essaie quelque chose de moins sombre."
+    "lowContrast": "Cette couleur ne laisse pas assez de contraste pour lire confortablement. Vice a éclairci l'accent autant que possible ; essaie quelque chose de moins sombre.",
+    "matugen": "Matugen"
   },
   "events": {
     "clipSaved": "Clip enregistré",
@@ -661,7 +693,8 @@
     "exportSummary": "{seconds}s · {format} vers {path}",
     "exportFormatDiscord": "Optimisé pour Discord (moins de {mb} Mo)",
     "exportFormatDefault": "H.264 et AAC",
-    "exportFolderUnpicked": "un dossier de ton choix"
+    "exportFolderUnpicked": "un dossier de ton choix",
+    "addFromLibrary": "Double-clique sur un clip dans Bibliothèque pour l'ajouter à la timeline."
   },
   "settings": {
     "title": "Réglages",
@@ -675,6 +708,8 @@
     "secSharing": "Partage",
     "secDiscord": "Discord",
     "secAppearance": "Apparence",
+    "closeToTray": "Fermer dans la zone de notification",
+    "closeToTrayHelp": "Garde Vice dans la zone de notification quand tu fermes la fenêtre. Dans tous les cas, l'enregistrement continue.",
     "cardDiscord": "Discord Rich Presence",
     "optAutoRecommended": "Auto (recommandé)",
     "bufferDuration": "Durée du tampon",
@@ -784,6 +819,7 @@
     "desktopSourceIsMic": "Il s'agit d'une entrée microphone, donc les clips n'auraient pas d'audio du bureau. Choisis-en une sous Audio du bureau à la place.",
     "desktopSourceMissing": "Cette source n'est pas listée pour le moment. Elle reste enregistrée et sera transmise à l'enregistreur.",
     "desktopSourceHelp": "Choisis ce que l'enregistreur capture comme audio du bureau.",
+    "desktopSourceUnused": "Non utilisée tant que des pistes audio séparées sont définies. Ajoute cette source comme piste ci-dessous.",
     "sourceLoadFailed": "Impossible de charger les sources audio.",
     "defaultOutput": "Sortie par défaut",
     "defaultInput": "Entrée par défaut",
@@ -805,6 +841,14 @@
     "volumeOff": "Désactivé",
     "customSounds": "Sons personnalisés",
     "customSoundsHelp": "Joue ton propre fichier à la place du son intégré. Laisse vide pour garder le son intégré. Un chemin qui n'existe pas retombe sur le son intégré, donc tu n'auras jamais de silence.",
+    "soundPlayAria": "Lire {name}",
+    "soundProblem": {
+      "missing": "Il n'y a aucun fichier à cet emplacement.",
+      "unreadable": "Vice ne peut pas lire ce fichier.",
+      "unplayable": "Ce fichier n'est pas un son que Vice peut jouer.",
+      "no-player": "Aucun lecteur audio n'est installé.",
+      "empty": "Colle le chemin d'un fichier audio."
+    },
     "soundClip": "Clip enregistré",
     "soundClipFailed": "Échec du clip",
     "soundSessionStart": "Session démarrée",
@@ -827,9 +871,26 @@
     "wfMicChoiceBothBody": "Vice enregistre avec un backend compatible dès que le microphone est activé.",
     "wfMicChoiceMic": "Microphone uniquement",
     "wfMicChoiceMicBody": "L'audio du bureau est coupé tant que le microphone est activé.",
+    "voiceClipping": "Clips à la voix",
+    "voiceClippingHelp": "Dis \"Vice, clip that\" pour enregistrer un clip, ou \"Clip last 30 seconds\" pour une durée précise.",
+    "voiceCustomPhrase": "Phrase de déclenchement personnalisée",
+    "voiceCustomPhraseHelp": "Phrase supplémentaire facultative, en plus des phrases par défaut (par ex. 'Record that').",
+    "voiceSensitivity": "Sensibilité vocale",
+    "voiceSensitivityHelp": "Plus elle est élevée, mieux les voix faibles sont captées. Plus elle est basse, moins il y a de faux déclenchements.",
+    "voiceCooldown": "Délai entre deux déclenchements vocaux",
+    "voiceCooldownHelp": "Temps d'attente minimum après un déclenchement vocal avant qu'un autre clip puisse être enregistré.",
+    "voiceErrVoskNotInstalled": "Le paquet de reconnaissance vocale 'vosk' n'est pas installé. Installation par script : ~/.local/share/vice/venv/bin/pip install vosk. Arch (AUR) : yay -S python-vosk-git. (Pas encore disponible avec Flatpak ou Nix.)",
+    "voiceErrModelNotFound": "Aucun modèle vocal trouvé. Télécharge vosk-model-small-en-us-0.15 et décompresse-le dans ~/.local/share/vice/models/",
+    "voiceErrModelInitFailed": "Échec de l'initialisation du modèle vocal. Vérifie que le dossier du modèle est intact et lisible.",
+    "voiceErrNoCaptureTool": "Aucun outil de capture audio trouvé. Installe PipeWire (pw-record) ou PulseAudio (parec).",
+    "voiceErrAudioSpawnFailed": "Impossible de démarrer la capture audio du microphone.",
+    "voiceErrAudioCaptureStopped": "Le processus de capture du microphone s'est arrêté de façon inattendue. Redémarre les clips à la voix ou vérifie PipeWire / PulseAudio.",
     "clipKey": "Touche de clip",
     "clipKeyHelp": "Clique pour réassigner, puis appuie sur une touche ou une combinaison comme Alt+F9. Échap annule. Enregistré dès que tu appuies.",
-    "hotkeysUnavailable": "Vice ne peut pas lire ton clavier pour le moment, donc aucun raccourci ne fonctionnera. Ajouter ton utilisateur au groupe input puis te reconnecter règle généralement le problème.",
+    "hotkeysUnavailable": "Vice ne peut pas lire ton clavier pour le moment, donc aucun raccourci ne fonctionnera. {fix}",
+    "inputGroupFix": "Ajoute ton utilisateur au groupe input, puis redémarre ton ordinateur.",
+    "inputGroupFixBazzite": "Dans Bazzite Portal, ouvre Tweak System et ajoute input aux groupes de ton utilisateur, puis redémarre ton ordinateur.",
+    "inputGroupFixFedoraAtomic": "Copie la ligne input de /usr/lib/group dans /etc/group, ajoute ton utilisateur au groupe input, puis redémarre ton ordinateur.",
     "keyUnsupported": "Cette touche ne peut pas être assignée, essaie-en une autre",
     "clipKeyNow": "La touche de clip est maintenant {key}",
     "errSaveKey": "La touche a été capturée mais pas enregistrée",
@@ -912,12 +973,114 @@
     "discordGameIcons": "Afficher l'icône du jeu",
     "discordGameIconsHelp": "Affiche l'icône Discord du jeu sur ton profil, avec le logo de Vice comme petit badge. Vice recherche le jeu dans la liste publique des jeux détectables de Discord et met le résultat en cache. Si l'option est désactivée ou si la recherche échoue, le logo Vice classique est affiché.",
     "shareDiscordFile": "Partager copie un fichier Discord",
-    "shareDiscordFileHelp": "Activé : le bouton Partager copie directement le clip, réduit pour respecter la limite d'envoi gratuite de Discord, prêt à être collé dans un message. Désactivé : il copie le lien de partage. Fais un clic droit sur Partager pour utiliser l'autre option dans tous les cas."
+    "shareDiscordFileHelp": "Activé : le bouton Partager copie directement le clip, réduit pour respecter la limite d'envoi gratuite de Discord, prêt à être collé dans un message. Désactivé : il copie le lien de partage. Fais un clic droit sur Partager pour utiliser l'autre option dans tous les cas.",
+    "discordMaxMb": "Taille de la copie Discord",
+    "discordMaxMbHelp": "Le plus gros fichier que ton compte Discord peut envoyer.",
+    "discordSizeFree": "20 Mo (gratuit)",
+    "discordSizeBasic": "50 Mo (Nitro Basic)",
+    "discordSizeNitro": "1 Go (Nitro)",
+    "keyOverlayKeys": "Touches du panneau",
+    "keyOverlayKeysHelp": "Clique sur une touche pour la retirer du panneau.",
+    "keySpace": "Espace"
   },
   "whatsNew": {
     "title": "Nouveautés de Vice {version}",
     "close": "Compris",
     "thanks": "Merci à {names} pour leur travail sur cette version.",
+    "v2_21_1": {
+      "home": {
+        "title": "L'accueil met tes clips en avant",
+        "body": "Ton dernier clip ouvre l'accueil, avec les clips récents à côté et les réglages rapides sur une ligne en dessous. Les playlists, les sessions et les images se partagent l'espace restant."
+      },
+      "settings": {
+        "title": "Des réglages mieux rangés",
+        "body": "Les réglages affichent une section à la fois, et les options que tu changes rarement sont regroupées dans des blocs à ouvrir. Rien n'a été supprimé."
+      },
+      "notices": {
+        "title": "Plus de barre en bas",
+        "body": "Les enregistrements, les erreurs et le minuteur de session ne s'affichent en bas de la fenêtre que lorsqu'il y a quelque chose à dire."
+      },
+      "share": {
+        "title": "Les options de partage à portée de main",
+        "body": "Le bouton Partager a sa propre flèche pour ouvrir le panneau de partage, et les longs menus de playlist défilent pour que Supprimer reste visible."
+      }
+    },
+    "v2_21_0": {
+      "home": {
+        "title": "L'accueil met tes clips en avant",
+        "body": "Ton dernier clip ouvre l'accueil, avec les clips récents à côté et les réglages rapides sur une ligne en dessous. Les playlists, les sessions et les images se partagent l'espace restant."
+      },
+      "settings": {
+        "title": "Des réglages mieux rangés",
+        "body": "Les réglages affichent une section à la fois, et les options que tu changes rarement sont regroupées dans des blocs à ouvrir. Rien n'a été supprimé."
+      },
+      "statusBar": {
+        "title": "L'état en bas de la fenêtre",
+        "body": "L'état de l'enregistrement, le minuteur de session et les messages se trouvent désormais dans une barre en bas de la fenêtre : un clip enregistré ou une erreur ne masque plus le minuteur."
+      },
+      "share": {
+        "title": "Les options de partage à portée de main",
+        "body": "Le bouton Partager a sa propre flèche pour ouvrir le panneau de partage, et les longs menus de playlist défilent pour que Supprimer reste visible."
+      }
+    },
+    "v2_20_0": {
+      "languages": {
+        "title": "Espagnol, turc et polonais",
+        "body": "Choisis une langue dans Réglages, Apparence. Le turc et le polonais viennent de commencer : la plupart de leurs textes sont encore en anglais."
+      },
+      "nitro": {
+        "title": "1 Go pour Nitro",
+        "body": "Discord a porté la limite d'envoi de Nitro à 1 Go, et la taille Nitro des copies Discord suit."
+      }
+    },
+    "v2_19_0": {
+      "soundTest": {
+        "title": "Teste tes propres sons",
+        "body": "Chaque son personnalisé dans Réglages, Audio a un bouton de lecture et indique pourquoi un fichier ne peut pas être joué."
+      },
+      "voiceLength": {
+        "title": "Dis combien de temps",
+        "body": "Avec les clips à la voix activés, \"Vice, clip last 30 seconds\" enregistre cette durée."
+      },
+      "discordSize": {
+        "title": "Copies Discord pour Nitro",
+        "body": "Choisis ta taille Nitro dans Réglages, Partage."
+      },
+      "newLink": {
+        "title": "Reprendre un lien",
+        "body": "Nouveau lien, dans le panneau de partage, désactive l'ancien."
+      }
+    },
+    "v2_18_0": {
+      "soundPacks": {
+        "title": "Nouveaux sons",
+        "body": "Choisis Classique ou Futuriste dans Réglages, Audio."
+      },
+      "matugen": {
+        "title": "Couleurs Matugen",
+        "body": "Lance vice matugen une fois, et Vice suit ton fond d'écran. Choisis Matugen dans Réglages, Apparence."
+      },
+      "gameTags": {
+        "title": "Définir le jeu d'un clip",
+        "body": "Fais un clic droit sur un clip et choisis Définir le jeu si Vice ne l'a pas reconnu."
+      },
+      "previews": {
+        "title": "État des aperçus",
+        "body": "Les clips qui attendent encore un aperçu affichent un petit anneau. Clique dessus pour en lancer un."
+      },
+      "overlayKeys": {
+        "title": "Tes touches, ta disposition",
+        "body": "Choisis les touches affichées par la superposition et passe-la en AZERTY."
+      },
+      "voiceClipping": {
+        "title": "Clips à la voix",
+        "body": "Dis \"Vice, clip that\" pour enregistrer un clip. Active cette option dans Réglages, Audio."
+      },
+      "closeWindow": {
+        "title": "Plus léger une fois fermé",
+        "body": "Fermer la fenêtre libère désormais sa mémoire pendant que Vice continue d'enregistrer."
+      }
+    },
     "v2_17_0": {
       "flatpak": {
         "title": "Vice en Flatpak (bêta)",
@@ -994,5 +1157,69 @@
         "body": "Vice est maintenant disponible en français et en portugais brésilien. Choisis une langue dans Réglages > Apparence."
       }
     }
+  },
+  "sounds": {
+    "label": "Sons",
+    "classic": "Classique",
+    "futuristic": "Futuriste"
+  },
+  "preferences": {
+    "target": "Zone de capture",
+    "video": "Qualité vidéo",
+    "encoder": "Format et encodeur",
+    "engine": "Options de l'enregistreur",
+    "desktop": "Bureau",
+    "mic": "Microphone",
+    "compat": "Compatibilité du microphone",
+    "tracks": "Pistes audio séparées",
+    "notifications": "Sons de notification",
+    "customSounds": "Sons personnalisés",
+    "bind": "Raccourcis",
+    "ignore": "Exceptions d'applications",
+    "voice": "Commandes vocales",
+    "location": "Emplacements d'enregistrement",
+    "tags": "Détection des jeux",
+    "filename": "Nommage des fichiers",
+    "games": "Jeux personnalisés",
+    "network": "Réseau",
+    "links": "Action de partage",
+    "presence": "Rich Presence",
+    "branding": "Personnalisation",
+    "keyboard": "Superposition du clavier",
+    "showKeys": "Choisir les touches",
+    "window": "Fenêtre",
+    "preview": "Options d'aperçu",
+    "updates": "Mises à jour",
+    "colours": "Langue et couleurs",
+    "summary": "Modifier l'enregistrement redémarre le tampon.",
+    "instant": "Enregistré immédiatement",
+    "automatic": "Auto",
+    "standard": "Par défaut",
+    "saved": "Personnalisé",
+    "audioNote": "Modifier la capture audio redémarre le tampon.",
+    "port": "Redémarre Vice pour appliquer les changements de Lien public ou du port.",
+    "clipTip": "Durée à enregistrer quand tu appuies sur {key}.",
+    "bufferTip": "Garde au moins la durée de ton clip le plus long.",
+    "captureTip": "Garde les autres fenêtres hors de l'enregistrement.",
+    "mouseTip": "Changer de moniteur redémarre le tampon.",
+    "monoTip": "À utiliser si ta voix ne sort que d'un côté.",
+    "sharingTip": "Copier un fichier au lieu d'un lien.",
+    "windowRestart": "Prend effet la prochaine fois que tu ouvres Vice.",
+    "history": "Durée des clips et du tampon",
+    "voiceTip": "Dis « Vice, clip that » pour enregistrer un clip.",
+    "soundTip": "Utilise un son différent pour chaque événement.",
+    "overTip": "Enregistre la superposition avec chaque clip.",
+    "sessionTip": "Double-appui sur la touche de clip pour démarrer ou arrêter une session.",
+    "effectsTip": "Automatique réduit les effets quand l'application ralentit.",
+    "trackCount": {
+      "one": "{count} piste",
+      "other": "{count} pistes"
+    },
+    "itemCount": {
+      "one": "{count} défini",
+      "other": "{count} définis"
+    },
+    "bits": "bits",
+    "manual": "Vérification manuelle"
   }
 }
