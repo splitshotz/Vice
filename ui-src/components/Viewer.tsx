@@ -397,15 +397,23 @@ export function Viewer(props: ViewerProps) {
     else video.pause();
   }, []);
 
+  // Whether focus last moved by pointer rather than Tab. :focus-visible cannot
+  // answer this: Chromium turns it on for a clicked button at the first keydown.
+  const pointerFocus = useRef(false);
+
   useEffect(() => {
     if (!open || closing || trimOpen) return;
+    const onPointer = () => {
+      pointerFocus.current = true;
+    };
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') pointerFocus.current = false;
       if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
       if (target?.closest('input, textarea, select') || target?.isContentEditable) return;
       if (e.code === 'Space' || e.key === ' ') {
-        // Let a focused control keep its native keyboard activation.
-        if (target?.closest('button, a, [role="button"], [role="switch"]')) return;
+        // Let a keyboard-focused control keep its native activation.
+        if (!pointerFocus.current && target?.closest('button, a, [role="button"], [role="switch"]')) return;
         e.preventDefault();
         if (!e.repeat) toggle();
         return;
@@ -431,7 +439,11 @@ export function Viewer(props: ViewerProps) {
       }
     };
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onPointer, true);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onPointer, true);
+    };
   }, [open, closing, trimOpen, step, addHighlight, toggleExpanded, saveFrame, toggleMuted, toggle]);
 
   if (!mounted || !clip) return null;
