@@ -33,7 +33,7 @@
     "newPlaylist": "Nueva lista",
     "saveClip": "Guardar clip",
     "hotkeysUnavailableTitle": "Los atajos globales no están disponibles.",
-    "hotkeysUnavailableBody": "Vice no puede leer tu teclado, así que {hotkey} no guardará ningún clip. El botón Guardar clip de arriba sigue funcionando. Suele arreglarse añadiendo tu usuario al grupo input y volviendo a iniciar sesión.",
+    "hotkeysUnavailableBody": "Vice no puede leer tu teclado, así que {hotkey} no guardará ningún clip. El botón Guardar clip de arriba sigue funcionando. {fix}",
     "emptySearch": "Nada coincide con “{query}”.",
     "emptyPlaylist": "Esta lista está vacía. Arrastra un clip hasta ella o haz clic derecho en un clip para añadirlo.",
     "emptyLibrary": "Aún no hay clips. Pulsa {hotkey} para guardar los últimos {duration} segundos.",
@@ -117,7 +117,11 @@
     "copyLinkBody": "El portapapeles no estaba disponible, así que aquí tienes el enlace para copiarlo a mano.",
     "restartTitle": "Reinicia Vice para terminar",
     "restartBody": "El ajuste se ha guardado. Se aplicará cuando Vice se reinicie.",
-    "gotIt": "Entendido"
+    "gotIt": "Entendido",
+    "saveLast": "Guardar los últimos {duration}",
+    "sessions": "Sesiones",
+    "noHighlights": "Pulsa {hotkey} fuera de una sesión para guardar un clip corto.",
+    "sessionKey": "Pulsa dos veces {key} para una sesión"
   },
   "card": {
     "unreadable": "Ilegible",
@@ -344,7 +348,10 @@
     "shrink": "Volver al tamaño normal",
     "expandHint": "Llenar la ventana (F o doble clic)",
     "shrinkHint": "Volver al tamaño normal (F o Esc)",
-    "game": "Juego"
+    "game": "Juego",
+    "copyLink": "Copiar enlace",
+    "localAccess": "Solo en esta red",
+    "publicAccess": "Cualquiera que tenga el enlace"
   },
   "trim": {
     "saved": "Clip recortado y guardado",
@@ -456,7 +463,16 @@
     "badgeRec": "Rec",
     "gameCaptureTitle": "Graba solo el juego",
     "gameCaptureHelp": "Graba solo la ventana del juego, para que Discord y las demás ventanas no salgan en tus clips.",
-    "shareDiscordTitle": "Compartir copia un archivo para Discord"
+    "shareDiscordTitle": "Compartir copia un archivo para Discord",
+    "held": "Vice mantiene los últimos {buffer} en el búfer.",
+    "copiesFile": "Compartir copia un archivo con el tamaño adecuado para Discord.",
+    "copiesLink": "Compartir copia un enlace al clip.",
+    "shareOptions": "Usa la flecha junto a Compartir para ver ambas opciones.",
+    "browserLink": "Cualquiera que tenga acceso puede reproducir el clip en un navegador.",
+    "reach": "Los enlaces funcionan en tu red, salvo que actives Enlace público en Ajustes.",
+    "keepRecording": "Vice sigue grabando cuando cierras la ventana.",
+    "badgeDiscord": "App",
+    "presence": "Discord Rich Presence está activado de forma predeterminada. Desactívalo en Ajustes, en Discord."
   },
   "gsrSetup": {
     "eyebrow": "Un paso más",
@@ -677,7 +693,8 @@
     "exportSummary": "{seconds} s · {format} en {path}",
     "exportFormatDiscord": "Optimizado para Discord (menos de {mb} MB)",
     "exportFormatDefault": "H.264 y AAC",
-    "exportFolderUnpicked": "una carpeta que elijas"
+    "exportFolderUnpicked": "una carpeta que elijas",
+    "addFromLibrary": "Haz doble clic en un clip de Biblioteca para añadirlo a la línea de tiempo."
   },
   "settings": {
     "title": "Ajustes",
@@ -806,6 +823,7 @@
     "desktopSourceIsMic": "Esta es una entrada de micrófono, así que los clips no tendrían audio del escritorio. Elige mejor una del grupo Audio del escritorio.",
     "desktopSourceMissing": "Esa fuente no aparece ahora mismo. Sigue guardada y se le pasará al grabador.",
     "desktopSourceHelp": "Elige qué captura el grabador como audio del escritorio.",
+    "desktopSourceUnused": "No se usa mientras haya pistas de audio separadas. Añade esta fuente como pista abajo.",
     "sourceLoadFailed": "No se pudieron cargar las fuentes de audio.",
     "defaultOutput": "Salida predeterminada",
     "defaultInput": "Entrada predeterminada",
@@ -874,7 +892,10 @@
     "voiceErrAudioCaptureStopped": "El proceso de captura del micrófono se cerró de forma inesperada. Reinicia los clips por voz o revisa PipeWire / PulseAudio.",
     "clipKey": "Tecla de clip",
     "clipKeyHelp": "Haz clic y pulsa una tecla o una combinación como Alt+F9. Esc cancela.",
-    "hotkeysUnavailable": "Vice no puede leer tu teclado ahora mismo, así que no funcionará ningún atajo. Suele arreglarse añadiendo tu usuario al grupo input y volviendo a iniciar sesión.",
+    "hotkeysUnavailable": "Vice no puede leer tu teclado ahora mismo, así que no funcionará ningún atajo. {fix}",
+    "inputGroupFix": "Añade tu usuario al grupo input y reinicia el ordenador.",
+    "inputGroupFixBazzite": "En Bazzite Portal, abre Tweak System, añade input a los grupos de tu usuario y reinicia el ordenador.",
+    "inputGroupFixFedoraAtomic": "Copia la línea input de /usr/lib/group a /etc/group, añade tu usuario al grupo input y reinicia el ordenador.",
     "keyUnsupported": "Esa tecla no se puede asignar; prueba con otra",
     "clipKeyNow": "La tecla de clip ahora es {key}",
     "errSaveKey": "La tecla se capturó, pero no se guardó",
@@ -967,6 +988,52 @@
     "title": "Novedades de Vice {version}",
     "close": "Entendido",
     "thanks": "Gracias a {names} por su trabajo en esta versión.",
+    "v2_21_1": {
+      "home": {
+        "title": "Inicio pone tus clips primero",
+        "body": "Tu último clip encabeza Inicio, con los clips recientes al lado y los ajustes rápidos en una fila debajo. Las listas, las sesiones y las imágenes comparten el espacio de abajo."
+      },
+      "settings": {
+        "title": "Ajustes más ordenados",
+        "body": "Ajustes muestra una sección a la vez, y las opciones que rara vez cambias están en grupos que puedes abrir. No se ha quitado nada."
+      },
+      "notices": {
+        "title": "Adiós a la barra inferior",
+        "body": "El guardado, los errores y el temporizador de sesión solo aparecen en la parte inferior de la ventana cuando hay algo que decir."
+      },
+      "share": {
+        "title": "Opciones de compartir a mano",
+        "body": "El botón Compartir tiene su propia flecha para abrir el panel de compartir, y los menús de listas largos se desplazan para que Eliminar siga a la vista."
+      }
+    },
+    "v2_21_0": {
+      "home": {
+        "title": "Inicio pone tus clips primero",
+        "body": "Tu último clip encabeza Inicio, con los clips recientes al lado y los ajustes rápidos en una fila debajo. Las listas, las sesiones y las imágenes comparten el espacio de abajo."
+      },
+      "settings": {
+        "title": "Ajustes más ordenados",
+        "body": "Ajustes muestra una sección a la vez, y las opciones que rara vez cambias están en grupos que puedes abrir. No se ha quitado nada."
+      },
+      "statusBar": {
+        "title": "El estado, en la parte inferior",
+        "body": "El estado de la grabación, el temporizador de sesión y los avisos están ahora en una barra en la parte inferior de la ventana, así que un clip guardado o un error ya no ocultan el temporizador."
+      },
+      "share": {
+        "title": "Opciones de compartir a mano",
+        "body": "El botón Compartir tiene su propia flecha para abrir el panel de compartir, y los menús de listas largos se desplazan para que Eliminar siga a la vista."
+      }
+    },
+    "v2_20_0": {
+      "languages": {
+        "title": "Español, turco y polaco",
+        "body": "Elige un idioma en Ajustes, Apariencia. El turco y el polaco acaban de empezar, así que la mayor parte de sus textos sigue en inglés."
+      },
+      "nitro": {
+        "title": "1 GB para Nitro",
+        "body": "Discord ha subido el límite de Nitro a 1 GB, y el tamaño Nitro de las copias para Discord también."
+      }
+    },
     "v2_19_0": {
       "soundTest": {
         "title": "Prueba tus propios sonidos",
@@ -1096,5 +1163,64 @@
     "label": "Sonidos",
     "classic": "Clásico",
     "futuristic": "Futurista"
+  },
+  "preferences": {
+    "target": "Área de captura",
+    "video": "Calidad de vídeo",
+    "encoder": "Formato y codificador",
+    "engine": "Opciones del grabador",
+    "desktop": "Escritorio",
+    "mic": "Micrófono",
+    "compat": "Compatibilidad del micrófono",
+    "tracks": "Pistas de audio separadas",
+    "notifications": "Sonidos de notificación",
+    "customSounds": "Sonidos personalizados",
+    "bind": "Atajos",
+    "ignore": "Excepciones de aplicaciones",
+    "voice": "Comandos de voz",
+    "location": "Ubicaciones de guardado",
+    "tags": "Detección de juegos",
+    "filename": "Nombres de archivo",
+    "games": "Juegos personalizados",
+    "network": "Red",
+    "links": "Acción de compartir",
+    "presence": "Rich Presence",
+    "branding": "Marca personalizada",
+    "keyboard": "Superposición de teclado",
+    "showKeys": "Elegir teclas",
+    "window": "Ventana",
+    "preview": "Opciones de vista previa",
+    "updates": "Actualizaciones",
+    "colours": "Idioma y colores",
+    "summary": "Los cambios en la grabación reinician el búfer.",
+    "instant": "Se guarda al instante",
+    "automatic": "Automático",
+    "standard": "Predeterminado",
+    "saved": "Personalizado",
+    "audioNote": "Cambiar la captura de audio reinicia el búfer.",
+    "port": "Reinicia Vice para aplicar los cambios de Enlace público o del puerto.",
+    "clipTip": "Cuánto guardar cuando pulsas {key}.",
+    "bufferTip": "Mantén al menos la duración de tu clip más largo.",
+    "captureTip": "Deja las demás ventanas fuera de la grabación.",
+    "mouseTip": "Cambiar de monitor reinicia el búfer.",
+    "monoTip": "Úsalo si tu voz solo se oye por un lado.",
+    "sharingTip": "Copiar un archivo en lugar de un enlace.",
+    "windowRestart": "Se aplica la próxima vez que abras Vice.",
+    "history": "Duración del clip y del búfer",
+    "voiceTip": "Di “Vice, clip that” para guardar un clip.",
+    "soundTip": "Usa un sonido distinto para cada evento.",
+    "overTip": "Guarda la superposición con cada clip.",
+    "sessionTip": "Pulsa dos veces la tecla de clip para iniciar o detener una sesión.",
+    "effectsTip": "Automático reduce los efectos cuando la aplicación va lenta.",
+    "trackCount": {
+      "one": "{count} pista",
+      "other": "{count} pistas"
+    },
+    "itemCount": {
+      "one": "{count} configurado",
+      "other": "{count} configurados"
+    },
+    "bits": "bits",
+    "manual": "Comprobación manual"
   }
 }
