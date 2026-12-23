@@ -673,6 +673,40 @@ class ShareServerBaseUrlTests(unittest.TestCase):
 class ShareServerCopyFileTests(unittest.IsolatedAsyncioTestCase):
     """#117: copy the clip file itself so it can be pasted into Discord."""
 
+    def setUp(self) -> None:
+        # No Flatpak apps to share with unless a test says otherwise.
+        patcher = mock.patch("vice.share.shared_file.shareable_path", return_value=None)
+        self.shareable_path = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    async def test_copies_the_portal_path_flatpak_apps_can_open(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            clip = Path(tmp) / "Vice_Clip_1.mp4"
+            clip.write_bytes(b"data")
+            server = ShareServer(Config())
+            server._clips = {"Vice_Clip_1": clip}
+            shared = Path("/run/user/1000/doc/abc123/Vice_Clip_1.mp4")
+            self.shareable_path.return_value = shared
+            spawned: dict = {}
+
+            async def _fake_exec(*cmd, **kwargs):
+                proc = mock.MagicMock()
+                proc.stdin = mock.MagicMock()
+                proc.stdin.drain = mock.AsyncMock()
+                spawned["proc"] = proc
+                return proc
+
+            req = mock.MagicMock()
+            req.match_info = {"slug": "Vice_Clip_1"}
+            with mock.patch("vice.share.shutil.which", side_effect=lambda t: t == "wl-copy"):
+                with mock.patch("asyncio.create_subprocess_exec", new=_fake_exec):
+                    resp = await server._api_copy_file(req)
+
+            self.assertEqual(json.loads(resp.text)["ok"], True)
+            self.shareable_path.assert_called_once_with(clip.resolve())
+            written = spawned["proc"].stdin.write.call_args[0][0].decode()
+            self.assertEqual(written.strip(), shared.as_uri())
+
     async def test_copies_a_file_uri_as_uri_list(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             clip = Path(tmp) / "Vice_Clip_1.mp4"

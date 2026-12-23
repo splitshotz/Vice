@@ -43,6 +43,7 @@ from aiohttp import WSMsgType, web
 
 from . import __version__
 from . import keys as keystore
+from . import shared_file
 from .editor import (DISCORD_MAX_BYTES, DISCORD_MAX_MB, DiscordTooLarge, EditorProjectStore,
                      ExportBusy, ExportManager, KeyBurn, Source, build_export_cmd,
                      canvas_for,
@@ -2352,6 +2353,9 @@ class ShareServer:
         With ``?discord=1`` the file is the Discord-sized copy, built first if
         it does not exist yet. That is what the Share button copies when the
         user chose Discord files over links.
+
+        Flatpak apps cannot open the clip's own path, so the copy carries the
+        Documents portal path that they can read too (see shared_file).
         """
         slug = req.match_info["slug"]
         path = self._clips.get(slug)
@@ -2368,7 +2372,10 @@ class ShareServer:
                     {"ok": False, "error": "Could not build a Discord-sized copy"})
             path = copy_path
 
-        uri = path.resolve().as_uri()
+        path = path.resolve()
+        shared = await asyncio.get_running_loop().run_in_executor(
+            None, shared_file.shareable_path, path)
+        uri = (shared or path).as_uri()
         # Chromium and Electron read pasted files from text/uri-list. Both
         # tools keep owning the selection in the background after forking,
         # so the clipboard survives this request returning.

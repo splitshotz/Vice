@@ -267,7 +267,7 @@ class PackagingTests(unittest.TestCase):
         pkgbuild = (REPO_ROOT / "PKGBUILD").read_text()
         depends = re.search(r"depends=\((.*?)\)", pkgbuild, flags=re.S).group(1)
         optdepends = re.search(r"optdepends=\((.*?)\)", pkgbuild, flags=re.S).group(1)
-        for pkg in ("wl-clipboard", "xclip", "cloudflared"):
+        for pkg in ("wl-clipboard", "xclip", "python-gobject", "cloudflared"):
             self.assertIn(f"'{pkg}'", depends)
             self.assertNotIn(f"'{pkg}:", optdepends)
         self.assertIn(
