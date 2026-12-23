@@ -36,7 +36,7 @@ depends=(
 optdepends=(
     'wf-recorder: Wayland fallback recording backend'
     'kdotool: game detection on KDE Plasma Wayland'
-    'python-gobject: keyboard overlay'
+    'python-gobject: keyboard overlay, pasting copied clips into Flatpak apps'
     'python-cairo: keyboard overlay'
     'gtk-layer-shell: keyboard overlay on Wayland'
     'python-vosk-git: voice clipping'
