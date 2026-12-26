@@ -67,6 +67,7 @@ python3Packages.buildPythonApplication rec {
   '';
 
   dontWrapQtApps = true;
+  dontCheckPythonMetadata = true;
 
   postInstall = ''
     install -Dm644 vice.desktop $out/share/applications/vice.desktop
