@@ -36,7 +36,7 @@ let
   ] ++ extraRuntimePaths;
 in
 python3Packages.buildPythonApplication rec {
-  pname = "vice-clipper";
+  pname = "vice";
   version = builtins.head (builtins.match ''.*__version__ = "([^"]+)".*'' (builtins.readFile ../vice/__init__.py));
   pyproject = true;
 
